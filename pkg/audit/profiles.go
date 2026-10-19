@@ -19,7 +19,7 @@ const (
 	ProfileEmail Profile = "email"
 	// ProfileSurface concentrates on externally exploitable exposure.
 	ProfileSurface Profile = "surface"
-	// ProfileDeep runs everything, including checks with external egress.
+	// ProfileDeep runs every non-opt-in check, including those with external egress.
 	ProfileDeep Profile = "deep"
 )
 
@@ -27,8 +27,8 @@ const (
 //
 // Membership is data, not logic, so adding a check never requires editing
 // profile code — the registry and this table are the only things to touch.
-// A nil entry means "every registered check", which is what keeps ProfileDeep
-// automatically complete as new checks land.
+// A nil entry means "every registered check before opt-in filtering", which
+// keeps ProfileDeep complete as new non-opt-in checks land.
 var profileMembers = map[Profile][]string{
 	ProfileQuick:    {"spf", "dmarc", "dnssec", "caa", "mx"},
 	ProfileStandard: {"spf", "dmarc", "dkim", "dnssec", "caa", "mx", "mtasts", "nssec", "tlsrpt", "bimi"},
@@ -43,7 +43,7 @@ var profileSummaries = map[Profile]string{
 	ProfileStandard: "Balanced default: the quick set plus DKIM, MTA-STS, TLS-RPT, BIMI and NSEC.",
 	ProfileEmail:    "Mail authentication and transport security only.",
 	ProfileSurface:  "Externally exploitable exposure, delegation hygiene and wildcards.",
-	ProfileDeep:     "Every registered check, including those requiring egress.",
+	ProfileDeep:     "Every non-opt-in registered check, including those requiring egress.",
 }
 
 // Profiles returns the supported profile names in a stable order, ascending in
@@ -78,6 +78,8 @@ type Selection struct {
 	Skip []string
 	// NoNetwork excludes checks requiring egress beyond DNS.
 	NoNetwork bool
+	// ProbeAddresses explicitly enables the opt-in dangle check.
+	ProbeAddresses bool
 }
 
 // Resolve returns the checks to run, in registry order.
@@ -104,11 +106,14 @@ func (s Selection) Resolve() ([]Check, error) {
 	var wanted []string
 	switch {
 	case len(s.Only) > 0:
-		wanted = s.Only
+		wanted = append([]string(nil), s.Only...)
 	case members == nil: // deep: everything registered
 		wanted = Names()
 	default:
-		wanted = members
+		wanted = append([]string(nil), members...)
+	}
+	if s.ProbeAddresses {
+		wanted = append(wanted, "dangle")
 	}
 
 	if err := validateNames(wanted, registered); err != nil {
@@ -118,9 +123,27 @@ func (s Selection) Resolve() ([]Check, error) {
 		return nil, err
 	}
 
+	if s.NoNetwork {
+		for _, name := range wanted {
+			if check, ok := registered[name]; ok && check.Describe().OptIn &&
+				check.Describe().ExcludedByNoNetwork() {
+				if isExplicitlyRequested(s, name) {
+					return nil, fmt.Errorf("error: check %q requires network access and cannot be selected with --no-network", name)
+				}
+			}
+		}
+	}
+
 	skip := map[string]bool{}
 	for _, name := range s.Skip {
 		skip[name] = true
+	}
+	explicit := map[string]bool{}
+	for _, name := range s.Only {
+		explicit[name] = true
+	}
+	if s.ProbeAddresses {
+		explicit["dangle"] = true
 	}
 
 	selected := make([]string, 0, len(wanted))
@@ -135,7 +158,11 @@ func (s Selection) Resolve() ([]Check, error) {
 		if !ok {
 			continue
 		}
-		if s.NoNetwork && check.Describe().ExcludedByNoNetwork() {
+		desc := check.Describe()
+		if desc.OptIn && !explicit[name] {
+			continue
+		}
+		if s.NoNetwork && desc.ExcludedByNoNetwork() {
 			continue
 		}
 		seen[name] = true
@@ -157,6 +184,15 @@ func (s Selection) Resolve() ([]Check, error) {
 		checks = append(checks, registered[name])
 	}
 	return checks, nil
+}
+
+func isExplicitlyRequested(s Selection, name string) bool {
+	for _, requested := range s.Only {
+		if requested == name {
+			return true
+		}
+	}
+	return name == "dangle" && s.ProbeAddresses
 }
 
 // noNetworkNote explains, when relevant, that --no-network may be the reason a

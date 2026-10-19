@@ -102,6 +102,8 @@ type Observation struct {
 	// consumer needs in order to reach its own severity judgement, and the
 	// surrounding records.
 	Email *observation.Email `json:"email,omitempty"`
+	// Addresses are direct-provider-address identity probes.
+	Addresses *observation.Addresses `json:"addresses,omitempty"`
 }
 
 // Record prefixes marking a line as describing the run rather than the domain.

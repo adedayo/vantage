@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"sort"
 	"strings"
 	"time"
 )
@@ -23,6 +24,8 @@ type Provider struct {
 // ProviderRange is one announced prefix and what is known about where it is.
 type ProviderRange struct {
 	Prefix netip.Prefix
+	// Service is the provider's range category, when published (AWS).
+	Service string
 	// Region is the operator's own region identifier, e.g. "eu-west-1". It is
 	// empty when the operator does not publish one.
 	Region string
@@ -37,6 +40,12 @@ type Attribution struct {
 	Special *SpecialRange
 	// Provider is the operator announcing the address, when known.
 	Provider string
+	// Service is the most-specific matched range's provider category.
+	Service string
+	// Services lists all categories announced for this address by Provider.
+	// Overlapping AWS service prefixes need all matches to distinguish shared
+	// edges from dedicated tenant addresses.
+	Services []string
 	// Source cites where the provider's ranges came from.
 	Source string
 	// Region is the operator's region identifier, when published.
@@ -206,9 +215,27 @@ func (s Set) Lookup(addr netip.Addr) Attribution {
 				continue
 			}
 			best = r.Prefix.Bits()
-			a.Provider, a.Source, a.Region, a.Prefix = p.Name, p.Source, r.Region, r.Prefix
+			a.Provider, a.Service, a.Source, a.Region, a.Prefix =
+				p.Name, r.Service, p.Source, r.Region, r.Prefix
 			a.Jurisdiction = JurisdictionOf(r.Region)
 		}
+	}
+	if a.Provider != "" {
+		services := map[string]bool{}
+		for _, p := range s.Providers {
+			if p.Name != a.Provider {
+				continue
+			}
+			for _, r := range p.Ranges {
+				if r.Prefix.Contains(addr) && r.Service != "" {
+					services[r.Service] = true
+				}
+			}
+		}
+		for service := range services {
+			a.Services = append(a.Services, service)
+		}
+		sort.Strings(a.Services)
 	}
 	return a
 }
@@ -223,10 +250,12 @@ func parseAWS(data []byte) ([]ProviderRange, error) {
 		Prefixes []struct {
 			IPPrefix string `json:"ip_prefix"`
 			Region   string `json:"region"`
+			Service  string `json:"service"`
 		} `json:"prefixes"`
 		IPv6Prefixes []struct {
 			IPv6Prefix string `json:"ipv6_prefix"`
 			Region     string `json:"region"`
+			Service    string `json:"service"`
 		} `json:"ipv6_prefixes"`
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
@@ -236,12 +265,12 @@ func parseAWS(data []byte) ([]ProviderRange, error) {
 	ranges := make([]ProviderRange, 0, len(doc.Prefixes)+len(doc.IPv6Prefixes))
 	for _, p := range doc.Prefixes {
 		if pfx, err := netip.ParsePrefix(p.IPPrefix); err == nil {
-			ranges = append(ranges, ProviderRange{Prefix: pfx, Region: p.Region})
+			ranges = append(ranges, ProviderRange{Prefix: pfx, Region: p.Region, Service: p.Service})
 		}
 	}
 	for _, p := range doc.IPv6Prefixes {
 		if pfx, err := netip.ParsePrefix(p.IPv6Prefix); err == nil {
-			ranges = append(ranges, ProviderRange{Prefix: pfx, Region: p.Region})
+			ranges = append(ranges, ProviderRange{Prefix: pfx, Region: p.Region, Service: p.Service})
 		}
 	}
 	return requireRanges(ranges)

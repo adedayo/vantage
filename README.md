@@ -308,10 +308,23 @@ say so in the report:
   queries a third party and because the answer is an inventory rather than a
   verdict.
 
+- **`dangle`** compares a published name with the TLS identity presented by
+  each directly attributed cloud address. It is **opt-in** - pass
+  `--probe-addresses` or `--checks dangle` - and connects only to addresses
+  returned for the apex, supplied hosts or enumerated names. It performs one
+  TLS handshake and one plain-HTTP `GET /` per selected address, follows no
+  redirects, and retains no response body. A reassigned address belongs to
+  another party, so this check sends that party an ordinary client request.
+
 ```sh
 vantage audit example.com --enumerate
 vantage audit example.com --checks net --expect-jurisdiction GB,IE
+vantage audit example.com --probe-addresses --hosts www.example.com
 ```
+
+`--probe-address-budget` limits how many address/name pairs are contacted per
+domain; zero uses the default of 64. Azure address ranges are not attributed, so
+Azure-hosted addresses may be omitted.
 
 `--expect-jurisdiction` names the countries you expect to be hosted in; anything
 outside them is reported. Jurisdiction is inferred from the provider's own
@@ -414,6 +427,9 @@ Each of these can be skipped individually with
 **You are responsible for having authority to assess the domains you target.**
 Auditing a domain you neither own nor have written permission to test may be
 unlawful in your jurisdiction regardless of how gentle the queries are.
+The opt-in `--probe-addresses` check also connects directly to cloud addresses
+published by those names. A reassigned address belongs to someone else, and the
+check sends that party an ordinary HTTP request.
 
 ## Choosing resolvers
 

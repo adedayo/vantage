@@ -2,12 +2,14 @@ package audit
 
 import (
 	"context"
+	"crypto/x509"
 	"fmt"
 	"sort"
 
 	vantage "github.com/adedayo/vantage/pkg"
 	"github.com/adedayo/vantage/pkg/finding"
 	"github.com/adedayo/vantage/pkg/netattr"
+	"github.com/adedayo/vantage/pkg/probe"
 )
 
 // Phase names a point in a run at which progress is reported.
@@ -64,6 +66,11 @@ type Request struct {
 	// Hosts are additional names within the targets to assess, for the checks
 	// that examine individual hosts. Nothing is ever guessed to fill this.
 	Hosts []string
+	// ProbeAddresses explicitly enables the opt-in direct-address identity
+	// check. It is separate from Profiles so its egress is always deliberate.
+	ProbeAddresses bool
+	// ProbeAddressBudget bounds address/name pairs; zero means default.
+	ProbeAddressBudget int
 	// Enumerate discovers further hosts from Certificate Transparency. It is
 	// opt-in because it queries a third party.
 	Enumerate bool
@@ -191,9 +198,11 @@ func (r *Runner) Catalogue(ctx context.Context) (Capabilities, error) {
 		p := Profile(name)
 		members := profileMembers[p]
 		if members == nil {
-			// A nil membership means "everything registered". Resolving it
-			// here keeps the manifest honest as checks are added.
-			members = Names()
+			for _, check := range Registered() {
+				if !check.Describe().OptIn {
+					members = append(members, check.Describe().Name)
+				}
+			}
 		}
 		checks := append([]string(nil), members...)
 		sort.Strings(checks)
@@ -208,7 +217,12 @@ func (r *Runner) Catalogue(ctx context.Context) (Capabilities, error) {
 
 // Assess implements Assessor.
 func (r *Runner) Assess(ctx context.Context, req Request) (*finding.Result, error) {
-	checks, err := req.Selection.Resolve()
+	if req.ProbeAddressBudget < 0 {
+		return nil, fmt.Errorf("error: probe-address-budget must not be negative")
+	}
+	selection := req.Selection
+	selection.ProbeAddresses = selection.ProbeAddresses || req.ProbeAddresses
+	checks, err := selection.Resolve()
 	if err != nil {
 		return nil, err
 	}
@@ -217,6 +231,8 @@ func (r *Runner) Assess(ctx context.Context, req Request) (*finding.Result, erro
 		Checks:              checks,
 		Resolver:            r.Resolver,
 		HTTP:                r.HTTP,
+		Dialer:              r.Dialer,
+		RootCAs:             r.RootCAs,
 		RangeStore:          r.RangeStore,
 		Concurrency:         pick(req.Concurrency, r.Concurrency),
 		CheckConcurrency:    pick(req.CheckConcurrency, r.CheckConcurrency),
@@ -229,6 +245,7 @@ func (r *Runner) Assess(ctx context.Context, req Request) (*finding.Result, erro
 		PivotMaxSANs:        req.PivotMaxSANs,
 		ExpectJurisdictions: req.ExpectJurisdictions,
 		DKIMSelectors:       req.DKIMSelectors,
+		ProbeAddressBudget:  pick(req.ProbeAddressBudget, r.ProbeAddressBudget),
 		Observer:            req.Observer,
 		Version:             r.Version,
 	}
@@ -292,6 +309,18 @@ func WithRangeStore(store netattr.RangeStore) Option {
 // a guarded client to enforce scope at the transport.
 func WithHTTPClient(hc vantage.Doer) Option {
 	return func(r *Runner) { r.HTTP = hc }
+}
+
+// WithDialer sets the guarded transport used by direct target-address probes.
+// Nil uses the default net.Dialer for those checks.
+func WithDialer(dialer probe.Dialer) Option {
+	return func(r *Runner) { r.Dialer = dialer }
+}
+
+// WithRootCAs sets the trust roots used to verify certificates captured by
+// identity-only TLS probes. Nil uses the system root pool.
+func WithRootCAs(roots *x509.CertPool) Option {
+	return func(r *Runner) { r.RootCAs = roots }
 }
 
 // WithConcurrency sets default parallelism across targets and within a target.

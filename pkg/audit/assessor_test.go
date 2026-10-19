@@ -65,8 +65,22 @@ func TestCatalogueResolvesDeepProfileMembership(t *testing.T) {
 	require.Len(t, caps.Profiles, len(Profiles()))
 
 	deep := byName[string(ProfileDeep)]
-	assert.Len(t, deep.Checks, len(Names()),
-		"the deep profile must enumerate every registered check")
+	var expectedDeep []string
+	for _, description := range Descriptions() {
+		if !description.OptIn {
+			expectedDeep = append(expectedDeep, description.Name)
+		}
+	}
+	assert.ElementsMatch(t, expectedDeep, deep.Checks,
+		"the deep profile must enumerate every non-opt-in registered check")
+	var dangle CheckCapability
+	for _, check := range caps.Checks {
+		if check.Name == "dangle" {
+			dangle = check
+			break
+		}
+	}
+	assert.True(t, dangle.OptIn, "the capability manifest must expose dangle as opt-in")
 	for _, p := range caps.Profiles {
 		assert.NotEmpty(t, p.Checks, "profile %q has no members", p.Name)
 		assert.NotEmpty(t, p.Summary, "profile %q has no summary", p.Name)

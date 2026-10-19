@@ -200,6 +200,30 @@ func TestLoadMergesSourcesSharingAProviderName(t *testing.T) {
 	assert.Equal(t, "Example Cloud", set.Lookup(netip.MustParseAddr("2606:4700::1")).Provider)
 }
 
+func TestParseAWSPreservesServiceCategoriesAcrossAddressFamilies(t *testing.T) {
+	data := []byte(`{
+		"prefixes": [
+			{"ip_prefix":"1.1.1.0/24","region":"global","service":"EC2"},
+			{"ip_prefix":"1.1.1.0/24","region":"global","service":"CLOUDFRONT"}
+		],
+		"ipv6_prefixes": [
+			{"ipv6_prefix":"2606:4700::/32","region":"global","service":"CLOUDFRONT"}
+		]
+	}`)
+	ranges, err := parseAWS(data)
+	require.NoError(t, err)
+	require.Len(t, ranges, 3)
+	assert.Equal(t, "EC2", ranges[0].Service)
+	assert.Equal(t, "CLOUDFRONT", ranges[1].Service)
+	assert.Equal(t, "CLOUDFRONT", ranges[2].Service)
+
+	set := Set{Providers: []Provider{{
+		Name: "Amazon Web Services", Ranges: ranges,
+	}}}
+	attribution := set.Lookup(netip.MustParseAddr("1.1.1.1"))
+	assert.ElementsMatch(t, []string{"CLOUDFRONT", "EC2"}, attribution.Services)
+}
+
 // Special-purpose space short-circuits attribution: an operator cannot announce
 // RFC 1918 or documentation space, and a provider file claiming otherwise must
 // not override the registry.

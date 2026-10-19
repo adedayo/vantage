@@ -21,10 +21,14 @@ type HTTPDoer interface {
 
 // HTTPOptions configures a bounded, read-only HTTP request.
 type HTTPOptions struct {
-	Client  HTTPDoer
-	Timeout time.Duration
-	Profile string
-	Now     func() time.Time
+	Client       HTTPDoer
+	Dialer       Dialer
+	Timeout      time.Duration
+	Profile      string
+	Now          func() time.Time
+	HostHeader   string
+	UserAgent    string
+	MaxBodyBytes int64
 }
 
 // HTTP performs one GET request to the declared endpoint. The response body
@@ -71,23 +75,41 @@ func HTTP(ctx context.Context, target Target, opts HTTPOptions) observation.Serv
 		}
 		return result
 	}
+	if opts.HostHeader != "" {
+		request.Host = opts.HostHeader
+	}
+	if opts.UserAgent != "" {
+		request.Header.Set("User-Agent", opts.UserAgent)
+	}
 	client := opts.Client
 	if client == nil {
-		client = vantage.NewHTTPClient(vantage.HTTPOptions{Timeout: timeout})
+		httpOpts := vantage.HTTPOptions{Timeout: timeout}
+		if opts.Dialer != nil {
+			httpOpts.DialContext = opts.Dialer.DialContext
+		}
+		client = vantage.NewHTTPClient(httpOpts)
 	}
 	response, err := client.Do(request)
 	if err != nil {
 		result.Evidence.Error = boundedError(err)
+		if connectionRefused(err) {
+			result.State = observation.ServiceNotResponding
+			result.Evidence.ResponseClass = responseTCPRefused
+		}
 		return result
 	}
 	defer response.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64*1024))
+	bodyLimit := opts.MaxBodyBytes
+	if bodyLimit <= 0 {
+		bodyLimit = 64 * 1024
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, bodyLimit))
 	result.State = observation.ServiceResponding
 	result.Evidence.ResponseClass = "http_response"
 	result.Evidence.HTTPStatus = response.StatusCode
-	result.Evidence.HSTS = response.Header.Get("Strict-Transport-Security")
-	result.Evidence.Location = response.Header.Get("Location")
-	result.Evidence.Server = response.Header.Get("Server")
+	result.Evidence.HSTS = printable(response.Header.Get("Strict-Transport-Security"), 256)
+	result.Evidence.Location = printable(response.Header.Get("Location"), 2048)
+	result.Evidence.Server = printable(response.Header.Get("Server"), 128)
 	if response.TLS != nil {
 		state := response.TLS
 		result.Evidence.Address = response.Request.URL.Host

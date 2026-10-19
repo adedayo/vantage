@@ -3,6 +3,7 @@ package observation_test
 import (
 	"encoding/json"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -174,3 +175,121 @@ func TestServiceObservationRoundTripsThroughJSON(t *testing.T) {
 		t.Fatalf("service evidence did not survive the round trip: %+v", got.Evidence)
 	}
 }
+
+func TestSameIdentityIgnoresRenewalButRequiresCompleteSameAddress(t *testing.T) {
+	covers := false
+	first := observation.AddressProbe{
+		Host: "www.example.com", Address: netip.MustParseAddr("192.0.2.10"),
+		TLS: &observation.ServiceObservation{
+			State: observation.ServiceResponding,
+			Evidence: observation.ServiceEvidence{
+				CertificateNames: []string{"other.example.net", "a.example.net"}, CertificateNameCount: 2,
+				CertificateCoversSNI: &covers, CertificateFingerprint: "old",
+				CertificateIssuer: "old issuer", CertificateExpiry: "old expiry",
+			},
+		},
+	}
+	second := first
+	second.TLS = &observation.ServiceObservation{
+		State: observation.ServiceResponding,
+		Evidence: observation.ServiceEvidence{
+			CertificateNames: []string{"A.EXAMPLE.NET", "OTHER.EXAMPLE.NET"}, CertificateNameCount: 2,
+			CertificateCoversSNI: &covers, CertificateFingerprint: "renewed",
+			CertificateIssuer: "new issuer", CertificateExpiry: "new expiry",
+		},
+	}
+	if !observation.SameIdentity(first, second) {
+		t.Fatal("routine renewal must not be treated as an identity change")
+	}
+
+	changed := second
+	changed.Address = netip.MustParseAddr("192.0.2.11")
+	if observation.SameIdentity(first, changed) {
+		t.Fatal("an address change is not an identity change at the same pair")
+	}
+	changed = second
+	changed.TLS = &observation.ServiceObservation{
+		State: observation.ServiceResponding,
+		Evidence: observation.ServiceEvidence{
+			CertificateNames: []string{"different.example.net"}, CertificateNameCount: 1,
+			CertificateCoversSNI: &covers,
+		},
+	}
+	if observation.SameIdentity(first, changed) {
+		t.Fatal("a changed certificate name set must be detected")
+	}
+
+	incomplete := second
+	incomplete.TLS = &observation.ServiceObservation{
+		State: observation.ServiceResponding,
+		Evidence: observation.ServiceEvidence{
+			CertificateNames: []string{"OTHER.EXAMPLE.NET"}, CertificateNameCount: 3,
+			CertificateCoversSNI: &covers,
+		},
+	}
+	if observation.SameIdentity(first, incomplete) {
+		t.Fatal("a truncated name set must be incomparable")
+	}
+
+	unknown := second
+	unknown.TLS = &observation.ServiceObservation{
+		State: observation.ServiceUnknown, Evidence: second.TLS.Evidence,
+	}
+	if observation.SameIdentity(first, unknown) {
+		t.Fatal("an unknown identity must be incomparable")
+	}
+}
+
+func TestAddressCertificateBooleansPreserveUnknownFalseAndTrue(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want *bool
+	}{
+		{name: "unknown"},
+		{name: "false", want: boolPointer(false)},
+		{name: "true", want: boolPointer(true)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			original := observation.Addresses{
+				Domain: "example.test",
+				Probes: []observation.AddressProbe{{
+					Host: "www.example.test",
+					TLS: &observation.ServiceObservation{
+						State: observation.ServiceResponding,
+						Evidence: observation.ServiceEvidence{
+							CertificateChainValid: tc.want,
+							CertificateCoversSNI:  tc.want,
+						},
+					},
+				}},
+			}
+			data, err := json.Marshal(original)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			if tc.want == nil && (strings.Contains(string(data), "certificate_chain_valid") ||
+				strings.Contains(string(data), "certificate_covers_sni")) {
+				t.Fatalf("unknown identity booleans should be omitted: %s", data)
+			}
+
+			var got observation.Addresses
+			if err := json.Unmarshal(data, &got); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			chainValid := got.Probes[0].TLS.Evidence.CertificateChainValid
+			coversSNI := got.Probes[0].TLS.Evidence.CertificateCoversSNI
+			if tc.want == nil {
+				if chainValid != nil || coversSNI != nil {
+					t.Fatal("unknown booleans did not round-trip as unknown")
+				}
+				return
+			}
+			if chainValid == nil || *chainValid != *tc.want ||
+				coversSNI == nil || *coversSNI != *tc.want {
+				t.Fatalf("certificate booleans did not round-trip: %+v", got.Probes[0].TLS.Evidence)
+			}
+		})
+	}
+}
+
+func boolPointer(value bool) *bool { return &value }

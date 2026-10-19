@@ -32,6 +32,8 @@ var (
 	auditHostsFile        string
 
 	auditEnumerate           bool
+	auditProbeAddresses      bool
+	auditProbeAddressBudget  int
 	auditPivot               bool
 	auditPivotDepth          int
 	auditPivotBudget         int
@@ -55,10 +57,13 @@ input with --stdin.
 
   vantage audit example.com
   vantage audit example.com acme.co.uk --profile email
+  vantage audit example.com --probe-addresses --hosts www.example.com
   vantage audit --domains-file portfolio.txt -o ndjson --fail-on high
 
-Only passive DNS queries are made. You are responsible for having authority to
-assess the domains you target.`,
+The opt-in --probe-addresses check connects directly to published cloud
+addresses on TCP 80 and 443. A reassigned address belongs to somebody else;
+the check sends that party an ordinary HTTP request. You are responsible for
+having authority to assess every domain and host you target.`,
 	Args: cobra.ArbitraryArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		assessor, err := newAssessor()
@@ -78,12 +83,17 @@ assess the domains you target.`,
 		if _, err := audit.ParseVantage(auditVantage); err != nil {
 			return withExitCode(ExitUsage, err)
 		}
+		if auditProbeAddressBudget < 0 {
+			return withExitCode(ExitUsage,
+				fmt.Errorf("error: probe-address-budget must not be negative"))
+		}
 
 		selection := audit.Selection{
-			Profile:   profile,
-			Only:      auditChecks,
-			Skip:      auditSkipChecks,
-			NoNetwork: auditNoNetwork,
+			Profile:        profile,
+			Only:           auditChecks,
+			Skip:           auditSkipChecks,
+			NoNetwork:      auditNoNetwork,
+			ProbeAddresses: auditProbeAddresses,
 		}
 		// Resolved here as well as inside Assess so that a bad selection fails
 		// with exit code 2 before any target is read, rather than as a generic
@@ -111,6 +121,8 @@ assess the domains you target.`,
 			Targets:             targets,
 			Selection:           selection,
 			Hosts:               hosts,
+			ProbeAddresses:      auditProbeAddresses,
+			ProbeAddressBudget:  auditProbeAddressBudget,
 			Enumerate:           auditEnumerate,
 			Pivot:               auditPivot,
 			PivotDepth:          auditPivotDepth,
@@ -341,6 +353,10 @@ func init() {
 		"Additional hostnames to assess for subdomain takeover, e.g. www.example.com.")
 	f.StringVar(&auditHostsFile, "hosts-file", "",
 		"Read hostnames to assess for subdomain takeover from a file, one per line.")
+	f.BoolVar(&auditProbeAddresses, "probe-addresses", false,
+		"Opt in to direct TLS and HTTP probes of cloud addresses published by in-scope names.")
+	f.IntVar(&auditProbeAddressBudget, "probe-address-budget", 0,
+		"Maximum cloud address/name pairs to probe per domain. 0 means the default; each pair uses two probes.")
 	f.BoolVar(&auditEnumerate, "enumerate", false,
 		"Discover additional hostnames from Certificate Transparency logs and assess them too. "+
 			"This queries a third-party log service.")

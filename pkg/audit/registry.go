@@ -2,12 +2,14 @@ package audit
 
 import (
 	"context"
+	"crypto/x509"
 	"fmt"
 	"sort"
 	"strings"
 	"sync"
 
 	"github.com/adedayo/vantage/pkg/finding"
+	"github.com/adedayo/vantage/pkg/probe"
 )
 
 // Network describes the egress a check requires. Declaring it lets --no-network
@@ -20,6 +22,9 @@ const (
 	NetworkDNS Network = "dns"
 	// NetworkHTTPS means the check also makes HTTPS requests to the target.
 	NetworkHTTPS Network = "https"
+	// NetworkAddresses means the check connects directly to resolved target
+	// addresses instead of resolving a name at the connection boundary.
+	NetworkAddresses Network = "target-addresses"
 	// NetworkThirdParty means the check contacts a service other than the
 	// target, such as a Certificate Transparency log.
 	NetworkThirdParty Network = "third-party"
@@ -34,6 +39,9 @@ type Description struct {
 	Name string
 	// Summary is a one-line explanation of what the check assesses.
 	Summary string
+	// OptIn means this check is never selected by a profile unless explicitly
+	// named or enabled through its dedicated request option.
+	OptIn bool
 	// Egress declares, as structured data, everything the check touches.
 	// Network is derived from it, so the coarse classification and the
 	// detailed one cannot disagree.
@@ -63,6 +71,17 @@ type Target struct {
 	// caller. Checks that examine individual hosts — subdomain takeover — use
 	// them; the rest ignore them. Nothing is ever guessed to fill this list.
 	Hosts []string
+	// RelatedTargets are the other domains named in this assessment request.
+	RelatedTargets []string
+	// HostSources records how additional names were obtained, preserving
+	// caller-supplied and Certificate Transparency provenance.
+	HostSources map[string]string
+	// Dialer is the consumer's guarded transport for direct service probes.
+	Dialer probe.Dialer
+	// RootCAs are the trust roots for post-handshake identity verification.
+	RootCAs *x509.CertPool
+	// ProbeAddressBudget bounds address/name pairs, zero meaning the default.
+	ProbeAddressBudget int
 	// ExpectJurisdictions are the ISO 3166-1 alpha-2 countries the operator
 	// declares their infrastructure should be in. Empty means no expectation
 	// was stated, and the jurisdiction rule is then not evaluated: this tool

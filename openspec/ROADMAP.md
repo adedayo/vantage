@@ -8,6 +8,13 @@ reachability and protocol-observation capability that lets embedding consumers
 retire separate raw-packet and TLS-audit engines without making raw-packet
 privileges part of the default library path.
 
+Spec `017` is implemented after service reachability. It detects address
+records that point at cloud addresses the owner no longer holds, by comparing
+the TLS identity each address presents for the name with the audited domain.
+It closes the gap left by `SURF-TKO-006`, which `012` reserved but which could
+not be built from range data alone. It is opt-in and manual: no profile
+includes it, `deep` included, and it has no scheduling.
+
 ## Dependency graph
 
 ```
@@ -17,12 +24,16 @@ privileges part of the default library path.
                             │
                             └──> 012 attack surface ──> 015 structured observations
 015 structured observations ──> 016 service reachability and protocol observations
+012 + 015 + 016 ──> 017 dangling cloud addresses <── 013 baseline & drift (drift only)
 ```
 
 `009` is foundational: it replaces string output with a findings model, so every
 later spec depends on it. `014` depends on `010` because the capability manifest
 and MCP tools are generated from the check registry. `015` depends on `012`
-because it exposes the observations the attack-surface checks compute.
+because it exposes the observations the attack-surface checks compute. `017`
+depends on `012` for host selection, wildcard detection and attribution, on
+`015` and `016` for the observation shape and the bounded probe package, and on
+`013` only for how identity changes between runs are classified.
 
 ## Phases
 
@@ -437,6 +448,11 @@ network can be told from a broken tool.
 provider files do not offer). Retrofitting the end-to-end testing convention to
 the checks that predate it remains outstanding.
 
+`SURF-TKO-006` is superseded by spec `017`, which asks the question the outside
+can answer: whether the address presents an identity consistent with the owner,
+rather than whether the address is allocated. The ID stays unassigned and is not
+reused; `017` raises `SURF-DANGLE-*` from a separate, opt-in check.
+
 ### Phase 4 — Continuity (`013`)
 Baselines, drift classification and suppression. Depends on the deterministic
 ordering guaranteed by `009`.
@@ -465,6 +481,21 @@ lines. That parse fails silently and in the reassuring direction: reworded
 prose yields no match, which reads as "no attribution" rather than as an error.
 
 Driven by a real consumer. Trawl's vantage integration is blocked on it.
+
+### Phase 7 — Dangling cloud addresses (`017`)
+Compare direct TLS identities on known cloud addresses with the names that
+publish them. The check is opt-in, bounded and guarded at the dial boundary;
+plain HTTP is supporting evidence only. Findings cover trusted and untrusted
+foreign identities, observed rotating load-balancer addresses and definitive
+refusals. Shared-edge results remain observation-only, and identity changes
+reuse `SURF-DRIFT-009`.
+
+**Complete.** The check is registered as `dangle`, excluded from every profile
+including `deep`, and available through `--probe-addresses` or `--checks
+dangle`. It retains DNS and range-source coverage, probes only literal
+in-scope addresses, and records certificate identity in the structured
+observation. The test suite exercises the trusted-foreign-certificate path
+through fake DNS and loopback-only listeners.
 
 ## Cross-cutting concerns
 

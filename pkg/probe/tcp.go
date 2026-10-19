@@ -41,6 +41,10 @@ type Target struct {
 	Port     uint16
 	Protocol string
 	Service  string
+	// ServerName overrides the host used for TLS SNI.
+	ServerName string
+	// HTTPHost overrides the Host header while the connection targets Host.
+	HTTPHost string
 }
 
 // Options configures one probe without introducing package-global network

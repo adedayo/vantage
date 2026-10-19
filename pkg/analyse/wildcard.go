@@ -55,6 +55,16 @@ func (o WildcardObservation) HasWildcardAddress() bool {
 	return ok
 }
 
+// ConsistentWildcardAddresses returns the address answer shared by the
+// wildcard probes, or nil when the observations do not establish one.
+func (o WildcardObservation) ConsistentWildcardAddresses() []string {
+	addresses, ok := o.consistent(func(p WildcardProbe) []string { return p.Addresses })
+	if !ok {
+		return nil
+	}
+	return addresses
+}
+
 // Wildcard evaluates random-label probes for catch-all records.
 func Wildcard(o Origin, obs WildcardObservation) []finding.Finding {
 	var findings []finding.Finding

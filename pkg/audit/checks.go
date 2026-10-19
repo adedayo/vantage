@@ -41,6 +41,7 @@ func init() {
 	Register(zoneTransferCheck())
 	Register(networkCheck())
 	Register(certificateTransparencyCheck())
+	Register(addressCheck())
 }
 
 // notFound reports the absent state without treating it as a failure.

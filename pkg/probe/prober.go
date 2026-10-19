@@ -24,16 +24,20 @@ type ScopeGuard func(Target) error
 
 // Profile declares the resource and egress policy for a service-probe batch.
 type Profile struct {
-	Name           string
-	Timeout        time.Duration
-	MaxConcurrency int
-	MaxProbes      int
-	Allow          ScopeGuard
-	Dialer         Dialer
-	HTTPClient     HTTPDoer
-	TLSConfig      *tls.Config
-	ServerName     string
-	Now            func() time.Time
+	Name             string
+	Timeout          time.Duration
+	MaxConcurrency   int
+	MaxProbes        int
+	Allow            ScopeGuard
+	Dialer           Dialer
+	HTTPClient       HTTPDoer
+	TLSConfig        *tls.Config
+	ServerName       string
+	HTTPHostHeader   string
+	HTTPUserAgent    string
+	HTTPMaxBodyBytes int64
+	IdentityOnly     bool
+	Now              func() time.Time
 }
 
 // Request identifies one explicitly declared service and the layer to assess.
@@ -129,15 +133,26 @@ func (p *ServiceProber) run(ctx context.Context, request Request, profile Profil
 			Profile: profile.Name, Now: profile.Now,
 		})
 	case observation.ServiceLayerTLS:
+		serverName := profile.ServerName
+		if serverName == "" {
+			serverName = request.Target.ServerName
+		}
 		return TLS(ctx, request.Target, TLSOptions{
 			Dialer: profile.Dialer, Timeout: profile.Timeout,
 			Profile: profile.Name, Now: profile.Now,
-			TLSConfig: profile.TLSConfig, ServerName: profile.ServerName,
+			TLSConfig: profile.TLSConfig, ServerName: serverName,
+			IdentityOnly: profile.IdentityOnly,
 		})
 	case observation.ServiceLayerHTTP:
+		hostHeader := profile.HTTPHostHeader
+		if request.Target.HTTPHost != "" {
+			hostHeader = request.Target.HTTPHost
+		}
 		return HTTP(ctx, request.Target, HTTPOptions{
 			Client: profile.HTTPClient, Timeout: profile.Timeout,
 			Profile: profile.Name, Now: profile.Now,
+			HostHeader: hostHeader, UserAgent: profile.HTTPUserAgent,
+			MaxBodyBytes: profile.HTTPMaxBodyBytes,
 		})
 	case observation.ServiceLayerStartTLS:
 		return StartTLS(ctx, request.Target, StartTLSOptions{

@@ -14,6 +14,9 @@
 package observation
 
 import (
+	"net/netip"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/adedayo/vantage/pkg/netattr"
@@ -64,6 +67,38 @@ type Network struct {
 	StaleSources []string `json:"stale_sources,omitempty"`
 	// Provenance records where each provider's ranges came from and when.
 	Provenance []netattr.SourceProvenance `json:"provenance,omitempty"`
+}
+
+// AddressProbe is the identity and reachability observation for one published
+// name/address pair.
+type AddressProbe struct {
+	Host     string              `json:"host"`
+	Source   string              `json:"source"`
+	Address  netip.Addr          `json:"address"`
+	Provider string              `json:"provider"`
+	Service  string              `json:"service,omitempty"`
+	Class    string              `json:"class"`
+	Region   string              `json:"region,omitempty"`
+	Prefix   netip.Prefix        `json:"prefix"`
+	TLS      *ServiceObservation `json:"tls,omitempty"`
+	HTTP     *ServiceObservation `json:"http,omitempty"`
+	Probed   bool                `json:"probed"`
+	Skipped  string              `json:"skipped,omitempty"`
+	Wildcard bool                `json:"wildcard,omitempty"`
+}
+
+// Addresses is everything gathered while probing provider-attributed A/AAAA
+// addresses for published names.
+type Addresses struct {
+	Domain            string                     `json:"domain"`
+	Related           []string                   `json:"related,omitempty"`
+	WildcardAddresses []netip.Addr               `json:"wildcard_addresses,omitempty"`
+	Probes            []AddressProbe             `json:"probes,omitempty"`
+	WildcardPresent   bool                       `json:"wildcard_present"`
+	FailedSources     []string                   `json:"failed_sources,omitempty"`
+	StaleSources      []string                   `json:"stale_sources,omitempty"`
+	DNSFailures       []string                   `json:"dns_failures,omitempty"`
+	Provenance        []netattr.SourceProvenance `json:"provenance,omitempty"`
 }
 
 // CTHost is one name disclosed by Certificate Transparency.
@@ -134,19 +169,26 @@ const (
 // ServiceEvidence contains bounded facts gathered by a service probe. Empty
 // fields mean that the requested probe did not establish that fact.
 type ServiceEvidence struct {
-	Address            string `json:"address,omitempty"`
-	ResponseClass      string `json:"response_class,omitempty"`
-	TLSVersion         string `json:"tls_version,omitempty"`
-	CipherSuite        string `json:"cipher_suite,omitempty"`
-	CertificateSubject string `json:"certificate_subject,omitempty"`
-	CertificateIssuer  string `json:"certificate_issuer,omitempty"`
-	CertificateExpiry  string `json:"certificate_expiry,omitempty"`
-	SNI                string `json:"sni,omitempty"`
-	HTTPStatus         int    `json:"http_status,omitempty"`
-	HSTS               string `json:"hsts,omitempty"`
-	Location           string `json:"location,omitempty"`
-	Server             string `json:"server,omitempty"`
-	Error              string `json:"error,omitempty"`
+	Address                string   `json:"address,omitempty"`
+	ResponseClass          string   `json:"response_class,omitempty"`
+	TLSVersion             string   `json:"tls_version,omitempty"`
+	CipherSuite            string   `json:"cipher_suite,omitempty"`
+	CertificateSubject     string   `json:"certificate_subject,omitempty"`
+	CertificateIssuer      string   `json:"certificate_issuer,omitempty"`
+	CertificateExpiry      string   `json:"certificate_expiry,omitempty"`
+	CertificateNotBefore   string   `json:"certificate_not_before,omitempty"`
+	CertificateNames       []string `json:"certificate_names,omitempty"`
+	CertificateNameCount   int      `json:"certificate_name_count,omitempty"`
+	CertificateChainValid  *bool    `json:"certificate_chain_valid,omitempty"`
+	CertificateChainError  string   `json:"certificate_chain_error,omitempty"`
+	CertificateCoversSNI   *bool    `json:"certificate_covers_sni,omitempty"`
+	CertificateFingerprint string   `json:"certificate_fingerprint,omitempty"`
+	SNI                    string   `json:"sni,omitempty"`
+	HTTPStatus             int      `json:"http_status,omitempty"`
+	HSTS                   string   `json:"hsts,omitempty"`
+	Location               string   `json:"location,omitempty"`
+	Server                 string   `json:"server,omitempty"`
+	Error                  string   `json:"error,omitempty"`
 }
 
 // ServiceObservation is the structured result of one declared service probe.
@@ -181,6 +223,7 @@ func SameBasis(a, b []netattr.SourceProvenance) bool {
 	if len(a) != len(b) {
 		return false
 	}
+
 	index := make(map[string]string, len(a))
 	for _, p := range a {
 		index[p.Provider] = p.URL
@@ -192,6 +235,46 @@ func SameBasis(a, b []netattr.SourceProvenance) bool {
 		}
 	}
 	return true
+}
+
+// SameIdentity reports whether two observations of the same name/address pair
+// contain the same complete certificate DNS-name set and hostname coverage.
+// Incomplete, missing or unknown identities are deliberately incomparable.
+func SameIdentity(a, b AddressProbe) bool {
+	if !strings.EqualFold(strings.TrimSuffix(a.Host, "."), strings.TrimSuffix(b.Host, ".")) ||
+		a.Address != b.Address ||
+		a.TLS == nil || b.TLS == nil ||
+		a.TLS.State != ServiceResponding || b.TLS.State != ServiceResponding {
+		return false
+	}
+	ae, be := a.TLS.Evidence, b.TLS.Evidence
+	if ae.CertificateCoversSNI == nil || be.CertificateCoversSNI == nil ||
+		ae.CertificateNameCount != len(ae.CertificateNames) ||
+		be.CertificateNameCount != len(be.CertificateNames) {
+		return false
+	}
+	if *ae.CertificateCoversSNI != *be.CertificateCoversSNI ||
+		len(ae.CertificateNames) != len(be.CertificateNames) {
+		return false
+	}
+	aNames := normalizedIdentityNames(ae.CertificateNames)
+	bNames := normalizedIdentityNames(be.CertificateNames)
+	sort.Strings(aNames)
+	sort.Strings(bNames)
+	for i := range aNames {
+		if aNames[i] != bNames[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func normalizedIdentityNames(names []string) []string {
+	normalized := make([]string, len(names))
+	for i, name := range names {
+		normalized[i] = strings.ToLower(strings.TrimSuffix(name, "."))
+	}
+	return normalized
 }
 
 // Age reports how old the oldest provenance entry is at the given time, and

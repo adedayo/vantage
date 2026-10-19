@@ -129,6 +129,9 @@ type EgressProfile struct {
 	// TargetHTTPS is set when the check makes HTTPS requests to the target's
 	// own infrastructure — MTA-STS policy retrieval, takeover assessment.
 	TargetHTTPS bool
+	// TargetAddresses is set when the check connects directly to addresses
+	// obtained by resolving in-scope target names.
+	TargetAddresses bool
 
 	// ThirdParty names the services the check contacts, if any.
 	ThirdParty []ThirdPartyService
@@ -159,6 +162,9 @@ func (e EgressProfile) Networks() []Network {
 	if e.TargetHTTPS {
 		networks = append(networks, NetworkHTTPS)
 	}
+	if e.TargetAddresses {
+		networks = append(networks, NetworkAddresses)
+	}
 	if len(e.ThirdParty) > 0 {
 		networks = append(networks, NetworkThirdParty)
 	}
@@ -170,14 +176,14 @@ func (e EgressProfile) Networks() []Network {
 
 // RequiresNetwork reports whether the profile needs egress beyond DNS.
 func (e EgressProfile) RequiresNetwork() bool {
-	return e.TargetHTTPS || len(e.ThirdParty) > 0
+	return e.TargetHTTPS || e.TargetAddresses || len(e.ThirdParty) > 0
 }
 
 // Declared reports whether the profile says anything at all. An undeclared
 // profile is a registration error, not a claim of no egress — a check that
 // genuinely needs nothing must say so explicitly by being marked offline.
 func (e EgressProfile) Declared() bool {
-	return e.Resolver || e.TargetNameservers || e.TargetHTTPS ||
+	return e.Resolver || e.TargetNameservers || e.TargetHTTPS || e.TargetAddresses ||
 		len(e.ThirdParty) > 0 || e.Offline
 }
 
@@ -193,6 +199,9 @@ func (e EgressProfile) Describe() string {
 	}
 	if e.TargetHTTPS {
 		parts = append(parts, "HTTPS to the target")
+	}
+	if e.TargetAddresses {
+		parts = append(parts, "direct connections to resolved addresses (TCP 80, 443)")
 	}
 	for _, s := range e.ThirdParty {
 		parts = append(parts, "third party: "+string(s))
@@ -212,7 +221,8 @@ func (e EgressProfile) validate(check string) error {
 	if !e.Declared() {
 		return fmt.Errorf("error: check %q does not declare its egress profile", check)
 	}
-	if e.Offline && (e.Resolver || e.TargetNameservers || e.TargetHTTPS || len(e.ThirdParty) > 0) {
+	if e.Offline && (e.Resolver || e.TargetNameservers || e.TargetHTTPS ||
+		e.TargetAddresses || len(e.ThirdParty) > 0) {
 		return fmt.Errorf("error: check %q declares itself offline but also declares egress", check)
 	}
 	for _, s := range e.ThirdParty {

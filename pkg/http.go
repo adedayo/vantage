@@ -1,7 +1,9 @@
 package vantage
 
 import (
+	"context"
 	"crypto/tls"
+	"net"
 	"net/http"
 	"time"
 )
@@ -28,6 +30,9 @@ type HTTPOptions struct {
 	// default: a redirect off the host would have us attributing somebody
 	// else's response to the name under assessment.
 	FollowRedirects bool
+	// DialContext optionally replaces direct socket creation. It lets an
+	// embedding consumer enforce address-level egress on literal-IP requests.
+	DialContext func(context.Context, string, string) (net.Conn, error)
 }
 
 // NewHTTPClient builds the standard client, and is the only place in this
@@ -38,12 +43,14 @@ type HTTPOptions struct {
 // against infrastructure that belongs to someone else; and redirects are not
 // followed, so a response is always attributable to the name that was asked.
 func NewHTTPClient(opts HTTPOptions) *http.Client {
+	transport := &http.Transport{
+		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
+		DisableKeepAlives: true,
+		DialContext:       opts.DialContext,
+	}
 	c := &http.Client{
-		Timeout: opts.Timeout,
-		Transport: &http.Transport{
-			TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
-			DisableKeepAlives: true,
-		},
+		Timeout:   opts.Timeout,
+		Transport: transport,
 	}
 	if !opts.FollowRedirects {
 		c.CheckRedirect = func(*http.Request, []*http.Request) error {

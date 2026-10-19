@@ -2,9 +2,14 @@ package probe
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
 	"net"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/adedayo/vantage/pkg/observation"
@@ -19,6 +24,10 @@ type TLSOptions struct {
 	Now        func() time.Time
 	TLSConfig  *tls.Config
 	ServerName string
+	// IdentityOnly captures a peer certificate without using hostname
+	// validation during the handshake. Chain and hostname checks are then
+	// recorded separately as evidence.
+	IdentityOnly bool
 }
 
 // TLS performs one bounded TLS handshake and records only certificate summary
@@ -56,11 +65,17 @@ func TLS(ctx context.Context, target Target, opts TLSOptions) observation.Servic
 	if opts.TLSConfig != nil {
 		config = opts.TLSConfig.Clone()
 	}
+	if config.MinVersion < tls.VersionTLS12 {
+		config.MinVersion = tls.VersionTLS12
+	}
 	serverName := opts.ServerName
 	if serverName == "" {
 		serverName = target.Host
 	}
 	config.ServerName = serverName
+	if opts.IdentityOnly {
+		config.InsecureSkipVerify = true
+	}
 
 	probeCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -90,11 +105,61 @@ func TLS(ctx context.Context, target Target, opts TLSOptions) observation.Servic
 	result.Evidence.SNI = serverName
 	if len(state.PeerCertificates) > 0 {
 		certificate := state.PeerCertificates[0]
-		result.Evidence.CertificateSubject = certificate.Subject.String()
-		result.Evidence.CertificateIssuer = certificate.Issuer.String()
+		result.Evidence.CertificateSubject = printable(certificate.Subject.String(), 256)
+		result.Evidence.CertificateIssuer = printable(certificate.Issuer.String(), 256)
 		result.Evidence.CertificateExpiry = certificate.NotAfter.UTC().Format(time.RFC3339)
+		if opts.IdentityOnly {
+			identityEvidence(&result.Evidence, certificate, serverName, config.RootCAs, result.ObservedAt)
+		}
+	}
+	if opts.IdentityOnly {
+		_ = tlsConn.Close()
 	}
 	return result
+}
+
+func identityEvidence(e *observation.ServiceEvidence, cert *x509.Certificate, serverName string,
+	roots *x509.CertPool, now time.Time) {
+	e.CertificateNotBefore = cert.NotBefore.UTC().Format(time.RFC3339)
+	names := make([]string, len(cert.DNSNames))
+	for i, name := range cert.DNSNames {
+		names[i] = strings.ToLower(strings.TrimSuffix(printable(name, 253), "."))
+	}
+	sort.Strings(names)
+	e.CertificateNameCount = len(names)
+	if len(names) > 100 {
+		names = names[:100]
+	}
+	e.CertificateNames = names
+
+	covered := cert.VerifyHostname(serverName) == nil
+	e.CertificateCoversSNI = &covered
+	fingerprint := sha256.Sum256(cert.Raw)
+	e.CertificateFingerprint = fmt.Sprintf("%x", fingerprint)
+
+	_, err := cert.Verify(x509.VerifyOptions{Roots: roots, CurrentTime: now})
+	valid := err == nil
+	e.CertificateChainValid = &valid
+	if err != nil {
+		e.CertificateChainError = chainErrorClass(err, now)
+	}
+}
+
+func chainErrorClass(err error, now time.Time) string {
+	var invalid x509.CertificateInvalidError
+	if errors.As(err, &invalid) {
+		if invalid.Reason == x509.Expired {
+			if invalid.Cert != nil && invalid.Cert.NotBefore.After(now) {
+				return "not_yet_valid"
+			}
+			return "expired"
+		}
+	}
+	var unknown x509.UnknownAuthorityError
+	if errors.As(err, &unknown) {
+		return "unknown_authority"
+	}
+	return "other"
 }
 
 func portString(port uint16) string {

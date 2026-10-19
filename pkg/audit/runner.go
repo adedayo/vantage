@@ -2,6 +2,7 @@ package audit
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"sort"
@@ -12,6 +13,7 @@ import (
 	"github.com/adedayo/vantage/pkg/analyse"
 	"github.com/adedayo/vantage/pkg/finding"
 	"github.com/adedayo/vantage/pkg/netattr"
+	"github.com/adedayo/vantage/pkg/probe"
 )
 
 // Default concurrency limits. They are deliberately modest: the tool queries
@@ -41,6 +43,10 @@ type Runner struct {
 	// consumer supplies a guarded one so that an out-of-scope host is refused
 	// at the transport rather than merely un-requested.
 	HTTP vantage.Doer
+	// Dialer is the consumer's egress guard for direct target-address probes.
+	Dialer probe.Dialer
+	// RootCAs are injected roots for certificate identity verification.
+	RootCAs *x509.CertPool
 	// RangeStore, when non-nil, persists downloaded provider range files so
 	// that one download is shared across assessments instead of repeated.
 	// It is supplied per runner rather than held globally: the files are
@@ -48,6 +54,8 @@ type Runner struct {
 	// would let one assessment serve another the results of an endpoint the
 	// second was never authorised to contact.
 	RangeStore netattr.RangeStore
+	// ProbeAddressBudget limits dangle pairs; zero uses the default.
+	ProbeAddressBudget int
 	// Concurrency bounds how many targets are assessed at once.
 	Concurrency int
 	// CheckConcurrency bounds how many checks run at once per target.
@@ -125,6 +133,7 @@ func (r *Runner) Run(ctx context.Context, result *finding.Result, targets ...str
 	if len(targets) == 0 {
 		return errors.New("error: no targets supplied")
 	}
+	relatedTargets := append([]string(nil), targets...)
 
 	// Pivoting widens the target list before anything is assessed, so that a
 	// discovered sibling receives the same checks as a domain the operator
@@ -160,7 +169,7 @@ func (r *Runner) Run(ctx context.Context, result *finding.Result, targets ...str
 				return
 			}
 
-			out := r.runTarget(ctx, i, target, len(targets))
+			out := r.runTarget(ctx, i, target, len(targets), relatedTargets)
 
 			mu.Lock()
 			results[i] = out
@@ -200,7 +209,7 @@ func (r *Runner) Run(ctx context.Context, result *finding.Result, targets ...str
 }
 
 // runTarget assesses one target with all selected checks.
-func (r *Runner) runTarget(ctx context.Context, index int, target string, totalTargets int) targetResult {
+func (r *Runner) runTarget(ctx context.Context, index int, target string, totalTargets int, relatedTargets []string) targetResult {
 	out := targetResult{index: index, target: target}
 
 	r.emit(Progress{
@@ -224,9 +233,17 @@ func (r *Runner) runTarget(ctx context.Context, index int, target string, totalT
 		Domain:              target,
 		Cache:               NewCacheWithHTTP(r.Resolver, r.HTTP).WithRangeStore(r.RangeStore),
 		Hosts:               hostsWithin(target, r.Hosts),
+		RelatedTargets:      relatedTargets,
+		HostSources:         map[string]string{},
+		Dialer:              r.Dialer,
+		RootCAs:             r.RootCAs,
+		ProbeAddressBudget:  r.ProbeAddressBudget,
 		ExpectJurisdictions: r.ExpectJurisdictions,
 		DKIMSelectors:       r.DKIMSelectors,
 		NoNetwork:           r.NoNetwork,
+	}
+	for _, host := range t.Hosts {
+		t.HostSources[host] = "host"
 	}
 
 	// Certificate Transparency enumeration runs before the checks rather than
@@ -241,7 +258,13 @@ func (r *Runner) runTarget(ctx context.Context, index int, target string, totalT
 	// rather than the whole run stopping because a third party was unavailable.
 	if r.Enumerate && !r.NoNetwork {
 		if discovered, err := enumerateCT(ctx, t.Cache, target); err == nil {
-			t.Hosts = dedupeHosts(append(t.Hosts, analyse.CTHostNames(discovered)...))
+			ctHosts := analyse.CTHostNames(discovered)
+			for _, host := range ctHosts {
+				if _, exists := t.HostSources[host]; !exists {
+					t.HostSources[host] = "ct"
+				}
+			}
+			t.Hosts = dedupeHosts(append(t.Hosts, ctHosts...))
 		}
 	}
 

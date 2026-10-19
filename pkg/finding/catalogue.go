@@ -1271,6 +1271,74 @@ var catalogue = index([]Entry{
 		Tags: []string{TagResilience},
 	},
 
+	// ---------------------------------------------- DANGLING ADDRESSES ---
+	{
+		ID:         "SURF-DANGLE-001",
+		Check:      "dangle",
+		Title:      "Cloud address presents a trusted certificate for unrelated names",
+		Severity:   SeverityHigh,
+		Confidence: ConfidenceHigh,
+		Description: "A dedicated cloud address published by this name completed TLS and presented a " +
+			"certificate that chains to a trusted root but names only unrelated domains. This is strong " +
+			"evidence that the address now serves another tenant, though it does not prove reassignment.",
+		Remediation: "Remove or correct the address record now. Establish when the address was released " +
+			"and whether the name was relied on since, including for parent-domain cookies, OAuth " +
+			"redirects or allowlists.",
+		References: []string{
+			"https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/10-Test_for_Subdomain_Takeover",
+		},
+		Tags: []string{TagResilience, TagPKI},
+	},
+	{
+		ID:         "SURF-DANGLE-002",
+		Check:      "dangle",
+		Title:      "Cloud address presents an untrusted unrelated identity",
+		Severity:   SeverityMedium,
+		Confidence: ConfidenceMedium,
+		Description: "A dedicated cloud address published by this name presented an untrusted certificate " +
+			"whose DNS names are all unrelated, or refused TLS and redirected plain HTTP to an unrelated " +
+			"host. Either response is inconsistent with the published name but does not establish who " +
+			"controls the address.",
+		Remediation: "Remove or correct the address record, then verify whether the address is still " +
+			"assigned to your account before republishing it.",
+		References: []string{
+			"https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/10-Test_for_Subdomain_Takeover",
+		},
+		Tags: []string{TagResilience, TagPKI},
+	},
+	{
+		ID:         "SURF-DANGLE-004",
+		Check:      "dangle",
+		Title:      "Address record points to an observed rotating load-balancer address",
+		Severity:   SeverityInfo,
+		Confidence: ConfidenceMedium,
+		Description: "The address returned an AWS load-balancer response banner. Application and Classic " +
+			"Load Balancers rotate their addresses, so a DNS address record is not a stable way to refer " +
+			"to them; banner detection is opportunistic and is not proof of ownership.",
+		Remediation: "Replace the address record with the provider-supported alias record for the load " +
+			"balancer. Confirm the service and DNS configuration with the account owner.",
+		References: []string{
+			"https://docs.aws.amazon.com/elasticloadbalancing/latest/application/application-load-balancers.html",
+		},
+		Tags: []string{TagResilience},
+	},
+	{
+		ID:         "SURF-DANGLE-005",
+		Check:      "dangle",
+		Title:      "Dedicated cloud address refuses HTTP and TLS connections",
+		Severity:   SeverityInfo,
+		Confidence: ConfidenceLow,
+		Description: "The dedicated cloud address published by this name definitively refused both HTTP " +
+			"and TLS connections. A released address can appear this way before reassignment, but a " +
+			"stopped or firewalled service can look identical.",
+		Remediation: "Confirm the address is still assigned to a running resource. Remove the DNS record " +
+			"if the resource was released or is no longer used.",
+		References: []string{
+			"https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/10-Test_for_Subdomain_Takeover",
+		},
+		Tags: []string{TagResilience},
+	},
+
 	// ------------------------------------------ CERTIFICATE TRANSPARENCY ---
 	{
 		ID:         "SURF-CT-001",
