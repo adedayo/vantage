@@ -159,6 +159,9 @@ func TestServiceForURLResolvesDeclaredEndpoints(t *testing.T) {
 // a list of permissions granted for checks that no longer exist.
 func TestEveryDeclaredServiceIsUsedBySomeCheck(t *testing.T) {
 	used := map[ThirdPartyService]bool{}
+	for _, s := range discoveryEgress().ThirdParty {
+		used[s] = true
+	}
 	for _, d := range Descriptions() {
 		for _, s := range d.Egress.ThirdParty {
 			used[s] = true

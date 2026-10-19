@@ -53,6 +53,7 @@ network.
 | `WithHTTPClient(d)` | HTTP egress for checks that fetch a policy file or page body |
 | `WithConcurrency(targets, checks)` | Default parallelism; a `Request` may override |
 | `WithRangeStore(s)` | Shares downloaded provider ranges across assessments |
+| `WithDiscoverySources(s)` | Replaces default hostname sources; custom sources must use authorised egress |
 
 `WithVersion` takes the embedding build's version, not vantage's. A result
 stamped with the library version misattributes findings after your own release,
@@ -150,6 +151,8 @@ type Request struct {
 	Selection           Selection
 	Hosts               []string
 	Enumerate           bool
+	Discover            bool
+	Discovery           discovery.Options
 	ExpectJurisdictions []string
 	Concurrency         int
 	CheckConcurrency    int
@@ -167,12 +170,40 @@ beyond DNS. An unknown name in `Only` or `Skip` is an error rather than a silent
 no-op - a caller who misspells a check name would otherwise believe they had
 assessed something they had not.
 
-`Hosts` are additional names to examine for subdomain takeover. **Nothing is
-ever guessed to fill this.** Inferring subdomains would be brute-force
-enumeration, and would report on hosts the domain never published.
+`Hosts` are additional names to examine for subdomain takeover. No names are
+guessed unless active discovery is separately enabled.
 
 `Enumerate` discovers further hosts from Certificate Transparency. It is opt-in
 because it queries a third party.
+
+`Discover` enables multi-source external discovery before checks. It combines
+Cert Spotter, historical crt.sh and HackerTarget host search; `Enumerate` remains
+CT-only and is superseded when both are set. `Discovery` is a
+`discovery.Options` from `pkg/discovery`: `Active` permits generic DNS guesses,
+`Budget` bounds generated candidates (default 200), `MaxHosts` bounds validation
+(default 1,000), and `HistoryDir` opts into local history. The library does not
+access discovery history unless that directory is explicitly supplied. No
+zone access is assumed, and discovery does not enable `dangle`.
+
+`Capabilities.DiscoveryEgress` declares this pre-check pipeline separately from
+check membership. Every HTTP request, including CT pagination, uses
+`WithHTTPClient`; validation uses the supplied resolver. Declare consent for
+`api.certspotter.com`, `crt.sh` and `api.hackertarget.com` as appropriate. Custom
+sources supplied through `WithDiscoverySources` are responsible for preserving
+the same transport boundaries.
+
+Schema 1.3 adds `Observation.Discovery` (`observation.Discovery`). A `discovery`
+check-result entry appears whenever discovery is enabled, even if it is not in
+the check registry or selected checks: it describes a prerequisite, not a
+finding-producing check. Inspect its source states, host statuses, limits and
+warnings. Partial discovery uses `check_failed` while still assessing usable
+names and adds `ErrCodeDiscoveryIncomplete` (`DISCOVERY_INCOMPLETE`) to
+`result.Errors`. This uses the existing CLI partial-result exit code 4, unless
+`--fail-on` takes precedence. Neither `ok` nor an A grade means a complete external inventory.
+`NoNetwork` and discovery are incompatible. Existing direct-address budgets
+remain independent.
+Discovery-enabled runs add `summary.grade_scope` to qualify the grade in
+summary-only structured output as well.
 
 `ExpectJurisdictions` takes ISO 3166-1 alpha-2 codes. Empty means no expectation
 was stated, and the jurisdiction rule is then **not evaluated** rather than

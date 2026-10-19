@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/adedayo/vantage/pkg/finding"
+	"github.com/adedayo/vantage/pkg/observation"
 )
 
 // sample builds a representative result: several severities, evidence, a check
@@ -74,11 +75,112 @@ func TestRenderTextIncludesEvidenceAndRemediation(t *testing.T) {
 	assert.Contains(t, out, "Checks that could not complete:")
 }
 
+func TestTakeoverTextNamesRiskAndAffectedHostBeforeEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		id, risk string
+	}{
+		{"SURF-TKO-001", "Subdomain takeover exposure"},
+		{"SURF-TKO-002", "Subdomain takeover exposure"},
+		{"SURF-TKO-003", "Possible subdomain takeover"},
+		{"SURF-TKO-004", "Broken DNS alias"},
+		{"SURF-TKO-005", "Potential DNS takeover"},
+		{"SURF-DANGLE-001", "Suspected dangling DNS"},
+		{"SURF-DANGLE-002", "Possible dangling DNS"},
+		{"SURF-DANGLE-004", "Informational DNS reliability concern"},
+		{"SURF-DANGLE-005", "Informational availability concern"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			r := finding.NewResult("vantage", "test")
+			r.AddTarget("example.com")
+			evidence := finding.ComputedEvidence("dangle.host", "research2.example.com")
+			if strings.HasPrefix(tc.id, "SURF-TKO-") {
+				evidence = finding.DNSEvidence("research2.example.com", "CNAME", "target.test", "")
+				if tc.id == "SURF-TKO-005" {
+					evidence = finding.ComputedEvidence("takeover.nameserver", "ns.example.com")
+				}
+			}
+			r.Add(finding.New(tc.id, "example.com", evidence))
+			r.Finalise()
+			for _, quiet := range []bool{false, true} {
+				var buf bytes.Buffer
+				require.NoError(t, Render(&buf, r, Options{Format: FormatText, Quiet: quiet}))
+				out := buf.String()
+				assert.Contains(t, out, "Risk: "+tc.risk)
+				if evidence.Kind == "dns-record" {
+					assert.Contains(t, out, "Affected hostname: "+evidence.Name)
+				} else {
+					assert.Contains(t, out, "Affected hostname: "+evidence.Value)
+				}
+				assert.Less(t, strings.Index(out, "Risk:"), strings.Index(out, "Evidence:"))
+			}
+		})
+	}
+}
+
+func TestDiscoveryCoverageSurvivesSummaryAndJSON(t *testing.T) {
+	r := finding.NewResult("vantage", "test")
+	r.AddTarget("example.com")
+	r.Summary.GradeScope = "Assessed findings only; discovery is best effort."
+	r.Checks = []finding.CheckResult{{
+		Check: "discovery", Target: "example.com", State: finding.StateCheckFailed,
+		Records: []string{"The grade describes assessed findings, not inventory completeness.",
+			"warning: passive source unavailable"},
+		Observation: &finding.Observation{Discovery: &observation.Discovery{
+			Domain: "example.com", Partial: true, Omitted: 7,
+		}},
+	}}
+	r.Finalise()
+	for _, summary := range []bool{false, true} {
+		var buf bytes.Buffer
+		require.NoError(t, Render(&buf, r, Options{Format: FormatText, Summary: summary}))
+		assert.Contains(t, buf.String(), "not inventory completeness")
+		assert.Contains(t, buf.String(), "passive source unavailable")
+	}
+	var buf bytes.Buffer
+	require.NoError(t, Render(&buf, r, Options{Format: FormatJSON}))
+	var decoded finding.Result
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &decoded))
+	assert.Equal(t, "1.3", decoded.SchemaVersion)
+	assert.Contains(t, decoded.Summary.GradeScope, "best effort")
+	require.Len(t, decoded.Checks, 1)
+	assert.Equal(t, 7, decoded.Checks[0].Observation.Discovery.Omitted)
+	for _, format := range []Format{FormatJSON, FormatNDJSON} {
+		buf.Reset()
+		require.NoError(t, Render(&buf, r, Options{Format: format, Summary: true}))
+		assert.Contains(t, buf.String(), "grade_scope")
+		assert.Contains(t, buf.String(), "best effort")
+	}
+}
+
 // TestRenderTextOrdersMostSevereFirst matters for usability: the reader's
 // attention is finite and should land on the worst problem.
 func TestRenderTextOrdersMostSevereFirst(t *testing.T) {
 	out := render(t, Options{Format: FormatText})
 	assert.Less(t, strings.Index(out, "SURF-SPF-004"), strings.Index(out, "SURF-DMARC-002"))
+}
+
+func TestTextSeparatesResultsFromGroupedCoverage(t *testing.T) {
+	r := sample()
+	r.Checks = append(r.Checks, finding.CheckResult{
+		Check: "discovery", Target: "example.com", State: finding.StateCheckFailed,
+		Records: []string{"warning: crt.sh: error: HTTP 502", "warning: result ceiling reached"},
+		Observation: &finding.Observation{Discovery: &observation.Discovery{
+			Candidates: 3, Generated: 2, ActiveLimited: true,
+			Sources: []observation.DiscoverySource{{
+				Name: "crt.sh", State: "check_failed", Error: "error: HTTP 502",
+			}},
+		}},
+	})
+	var buf bytes.Buffer
+	require.NoError(t, Render(&buf, r, Options{Format: FormatText}))
+	out := buf.String()
+	assert.Less(t, strings.Index(out, "Results\n"), strings.Index(out, "SURF-SPF-004"))
+	assert.Less(t, strings.Index(out, "SURF-SPF-004"), strings.Index(out, "Coverage and warnings"))
+	assert.Less(t, strings.Index(out, "Coverage and warnings"), strings.Index(out, "HTTP 502"))
+	assert.Equal(t, 1, strings.Count(out, "HTTP 502"))
+	assert.Contains(t, out, "example.com / discovery [check_failed]")
+	assert.Contains(t, out, "result ceiling reached")
+	assert.Contains(t, out, "candidate budget")
 }
 
 func TestRenderTextHasNoColourByDefault(t *testing.T) {

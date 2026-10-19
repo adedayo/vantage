@@ -12,18 +12,20 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/miekg/dns"
+
 	vantage "github.com/adedayo/vantage/pkg"
 	"github.com/adedayo/vantage/pkg/analyse"
 	"github.com/adedayo/vantage/pkg/finding"
 	"github.com/adedayo/vantage/pkg/netattr"
 	"github.com/adedayo/vantage/pkg/observation"
 	"github.com/adedayo/vantage/pkg/probe"
-	"github.com/miekg/dns"
 )
 
 const (
 	defaultAddressPairBudget = 64
 	maxAddressesPerName      = 8
+	classProviderService     = "provider-service"
 )
 
 var attributeAddress = func(set netattr.Set, address netip.Addr) netattr.Attribution {
@@ -180,7 +182,7 @@ func assessAddresses(ctx context.Context, t Target) (Outcome, error) {
 	findings := analyse.DanglingAddresses(analyse.Origin{Target: t.Domain}, *obs)
 	conclusive := false
 	for _, pair := range obs.Probes {
-		if pair.Class == "provider-service" {
+		if pair.Class == classProviderService {
 			continue
 		}
 		if conclusivePair(pair) {
@@ -257,13 +259,13 @@ func providerClass(attribution netattr.Attribution) string {
 				return "dedicated"
 			}
 		}
-		return "provider-service"
+		return classProviderService
 	case "Google Cloud":
 		return "dedicated"
 	case "Cloudflare", "Fastly":
 		return "shared-edge"
 	default:
-		return "provider-service"
+		return classProviderService
 	}
 }
 
@@ -276,8 +278,8 @@ func probeAddressCandidates(ctx context.Context, t Target, obs *observation.Addr
 	perName := map[string]int{}
 	for i := range obs.Probes {
 		pair := &obs.Probes[i]
-		if pair.Class == "provider-service" {
-			pair.Skipped = "provider-service"
+		if pair.Class == classProviderService {
+			pair.Skipped = classProviderService
 			continue
 		}
 		if perName[pair.Host] >= maxAddressesPerName {
@@ -379,7 +381,7 @@ func probeWarnings(obs observation.Addresses) []string {
 			perName++
 		case "budget":
 			overBudget++
-		case "provider-service":
+		case classProviderService:
 			providerService++
 		}
 		if pair.Probed && (pair.TLS == nil || pair.HTTP == nil ||
@@ -414,13 +416,14 @@ func addressRecords(obs observation.Addresses) []string {
 			records = append(records, line)
 			continue
 		}
-		if pair.TLS == nil || pair.TLS.State == observation.ServiceUnknown {
+		switch {
+		case pair.TLS == nil || pair.TLS.State == observation.ServiceUnknown:
 			line += " TLS: unknown"
-		} else if pair.TLS.State == observation.ServiceNotResponding {
+		case pair.TLS.State == observation.ServiceNotResponding:
 			line += " TLS: refused"
-		} else if pair.TLS.Evidence.CertificateFingerprint == "" {
+		case pair.TLS.Evidence.CertificateFingerprint == "":
 			line += " TLS: responding without certificate identity"
-		} else {
+		default:
 			line += " TLS: " + strings.Join(pair.TLS.Evidence.CertificateNames, ", ")
 			switch {
 			case pair.TLS.Evidence.CertificateChainValid == nil:

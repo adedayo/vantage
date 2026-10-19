@@ -20,6 +20,7 @@ import (
 // A check that reports "could not enumerate" whenever one operator has a bad
 // afternoon is a check people turn off.
 type certSpotter struct {
+	Paginate bool
 	// BaseURL allows a test to point at a local server.
 	BaseURL string
 	// HTTP is the egress this source queries through. Nil uses the library
@@ -34,6 +35,10 @@ func CertSpotter() Source { return certSpotter{} }
 // through hc.
 func CertSpotterWith(hc d.Doer) Source { return certSpotter{HTTP: hc} }
 
+// CertSpotterHistoryWith follows up to ten pages of the provider's issuances.
+// The provider's retention policy still limits the history it exposes.
+func CertSpotterHistoryWith(hc d.Doer) Source { return certSpotter{HTTP: hc, Paginate: true} }
+
 // Name implements Source.
 func (certSpotter) Name() string { return "certspotter" }
 
@@ -41,6 +46,26 @@ const certSpotterTimeout = 30 * time.Second
 
 // Search implements Source.
 func (c certSpotter) Search(ctx context.Context, domain string) ([]Certificate, error) {
+	var certs []Certificate
+	after := ""
+	for page := 0; page < 10; page++ {
+		batch, last, err := c.searchPage(ctx, domain, after)
+		certs = append(certs, batch...)
+		if err != nil {
+			return certs, err
+		}
+		if !c.Paginate || last == "" {
+			return certs, nil
+		}
+		if last == "" || last == after {
+			return certs, fmt.Errorf("error: Cert Spotter pagination did not advance")
+		}
+		after = last
+	}
+	return certs, fmt.Errorf("error: Cert Spotter ten-page limit reached; results are partial")
+}
+
+func (c certSpotter) searchPage(ctx context.Context, domain, after string) ([]Certificate, string, error) {
 	base := c.BaseURL
 	if base == "" {
 		base = "https://api.certspotter.com/v1/issuances"
@@ -51,10 +76,13 @@ func (c certSpotter) Search(ctx context.Context, domain string) ([]Certificate, 
 	q.Set("include_subdomains", "true")
 	q.Add("expand", "dns_names")
 	q.Add("expand", "issuer")
+	if after != "" {
+		q.Set("after", after)
+	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"?"+q.Encode(), nil)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	req.Header.Set("User-Agent", "vantage")
 	req.Header.Set("Accept", "application/json")
@@ -62,7 +90,7 @@ func (c certSpotter) Search(ctx context.Context, domain string) ([]Certificate, 
 	client := d.HTTPOr(c.HTTP, d.HTTPOptions{Timeout: certSpotterTimeout})
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("error: cannot reach the Cert Spotter API: %w", err)
+		return nil, "", fmt.Errorf("error: cannot reach the Cert Spotter API: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -70,15 +98,16 @@ func (c certSpotter) Search(ctx context.Context, domain string) ([]Certificate, 
 		// The unauthenticated tier is rate-limited. Saying so is far more use
 		// than a bare status code, because the remedy is to wait rather than
 		// to investigate the domain.
-		return nil, fmt.Errorf(
+		return nil, "", fmt.Errorf(
 			"error: the Cert Spotter API rate limit was reached; results are cached for %s, so retry later",
 			CacheTTL)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("error: the Cert Spotter API returned HTTP %d", resp.StatusCode)
+		return nil, "", fmt.Errorf("error: the Cert Spotter API returned HTTP %d", resp.StatusCode)
 	}
 
 	var entries []struct {
+		ID       string   `json:"id"`
 		DNSNames []string `json:"dns_names"`
 		Issuer   struct {
 			FriendlyName string `json:"friendly_name"`
@@ -88,7 +117,7 @@ func (c certSpotter) Search(ctx context.Context, domain string) ([]Certificate, 
 		NotAfter  string `json:"not_after"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&entries); err != nil {
-		return nil, fmt.Errorf("error: cannot parse the Cert Spotter response: %w", err)
+		return nil, "", fmt.Errorf("error: cannot parse the Cert Spotter response: %w", err)
 	}
 
 	certs := make([]Certificate, 0, len(entries))
@@ -112,7 +141,14 @@ func (c certSpotter) Search(ctx context.Context, domain string) ([]Certificate, 
 			certs = append(certs, cert)
 		}
 	}
-	return certs, nil
+	last := ""
+	if len(entries) > 0 {
+		last = entries[len(entries)-1].ID
+		if c.Paginate && last == "" {
+			return certs, "", fmt.Errorf("error: Cert Spotter response has no pagination identifier")
+		}
+	}
+	return certs, last, nil
 }
 
 // parseTimestamp reads the timestamp formats these APIs emit. crt.sh omits the

@@ -28,17 +28,6 @@ func dangleIdentity(chainValid bool, names ...string) observation.AddressProbe {
 	}
 }
 
-func dangleFinding(t *testing.T, findings []finding.Finding, id string) finding.Finding {
-	t.Helper()
-	for _, result := range findings {
-		if result.ID == id {
-			return result
-		}
-	}
-	t.Fatalf("finding %s not found in %#v", id, findings)
-	return finding.Finding{}
-}
-
 func TestDanglingAddressesFindsTrustedUnrelatedIdentity(t *testing.T) {
 	pair := dangleIdentity(true, "other.example.net")
 	findings := DanglingAddresses(Origin{Target: "example.com"},
@@ -155,9 +144,9 @@ func TestDanglingAddressesLoadBalancerBannerIsExactAndIndependent(t *testing.T) 
 		server   string
 		want     bool
 	}{
-		{name: "recognized AWS banner", provider: "Amazon Web Services", server: "awselb/2.0", want: true},
+		{name: "recognised AWS banner", provider: "Amazon Web Services", server: "awselb/2.0", want: true},
 		{name: "other provider", provider: "Google Cloud", server: "awselb/2.0"},
-		{name: "unrecognized banner", provider: "Amazon Web Services", server: "elb/2.0"},
+		{name: "unrecognised banner", provider: "Amazon Web Services", server: "elb/2.0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pair := dangleIdentity(true, "www.example.com")

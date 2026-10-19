@@ -22,13 +22,15 @@ import (
 	"testing"
 	"time"
 
-	vantage "github.com/adedayo/vantage/pkg"
-	"github.com/adedayo/vantage/pkg/finding"
-	"github.com/adedayo/vantage/pkg/netattr"
-	"github.com/adedayo/vantage/pkg/observation"
 	"github.com/miekg/dns"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	vantage "github.com/adedayo/vantage/pkg"
+	"github.com/adedayo/vantage/pkg/discovery"
+	"github.com/adedayo/vantage/pkg/finding"
+	"github.com/adedayo/vantage/pkg/netattr"
+	"github.com/adedayo/vantage/pkg/observation"
 )
 
 const dangleTestAddress = "192.0.2.10"
@@ -84,12 +86,16 @@ func (d *dangleRouteDialer) calls() []string {
 
 func TestAddressCheckFindsTrustedForeignCertificateWithoutLeavingScope(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		certNames []string
-		wantID    string
+		name       string
+		certNames  []string
+		wantID     string
+		discovered bool
+		active     bool
 	}{
 		{name: "foreign identity", certNames: []string{"other.example.net"}, wantID: "SURF-DANGLE-001"},
 		{name: "owner identity", certNames: []string{"www.example.test"}},
+		{name: "passively discovered foreign identity", certNames: []string{"other.example.net"}, wantID: "SURF-DANGLE-001", discovered: true},
+		{name: "actively discovered foreign identity", certNames: []string{"other.example.net"}, wantID: "SURF-DANGLE-001", discovered: true, active: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			resolver := dangleZone(t)
@@ -111,7 +117,11 @@ func TestAddressCheckFindsTrustedForeignCertificateWithoutLeavingScope(t *testin
 				if acceptErr != nil {
 					return
 				}
-				tlsConn := conn.(*tls.Conn)
+				tlsConn, ok := conn.(*tls.Conn)
+				if !ok {
+					_ = conn.Close()
+					return
+				}
 				_ = tlsConn.Handshake()
 				_ = tlsConn.Close()
 			}()
@@ -148,11 +158,39 @@ func TestAddressCheckFindsTrustedForeignCertificateWithoutLeavingScope(t *testin
 			require.NoError(t, err)
 			cache := NewCacheWithHTTP(resolver, dangleBlockedHTTP{}).
 				WithRangeStore(dangleTestRangeStore{data: ranges})
-			out, err := addressCheck().Run(context.Background(), Target{
-				Domain: "example.test", Hosts: []string{"www.example.test"},
-				HostSources: map[string]string{"www.example.test": "host"},
-				Cache:       cache, Dialer: dialer, RootCAs: roots,
-			})
+			var out Outcome
+			if tc.discovered {
+				sources := []discovery.Source{}
+				options := discovery.Options{}
+				if tc.active {
+					options.Active, options.Budget = true, 1
+				} else {
+					sources = append(sources, discoveredTestSource{names: []string{"www.example.test"}})
+				}
+				assessor, createErr := NewAssessor(resolver,
+					WithHTTPClient(dangleBlockedHTTP{}),
+					WithRangeStore(dangleTestRangeStore{data: ranges}),
+					WithDialer(dialer), WithRootCAs(roots), WithDiscoverySources(sources))
+				require.NoError(t, createErr)
+				result, assessErr := assessor.Assess(context.Background(), Request{
+					Targets: []string{"example.test"}, Selection: Selection{Only: []string{"dangle"}},
+					Discover: true, Discovery: options,
+				})
+				err = assessErr
+				require.NoError(t, err)
+				out.Findings = result.Findings
+				for _, check := range result.Checks {
+					if check.Check == "dangle" {
+						out.State, out.Observation = check.State, check.Observation
+					}
+				}
+			} else {
+				out, err = addressCheck().Run(context.Background(), Target{
+					Domain: "example.test", Hosts: []string{"www.example.test"},
+					HostSources: map[string]string{"www.example.test": "host"},
+					Cache:       cache, Dialer: dialer, RootCAs: roots,
+				})
+			}
 			require.NoError(t, err)
 			assert.Equal(t, finding.StateOK, out.State)
 			if tc.wantID != "" {
@@ -182,7 +220,14 @@ func TestAddressCheckFindsTrustedForeignCertificateWithoutLeavingScope(t *testin
 			}
 			require.NotNil(t, out.Observation.Addresses)
 			require.Len(t, out.Observation.Addresses.Probes, 1)
-			assert.Equal(t, "host", out.Observation.Addresses.Probes[0].Source)
+			wantSource := "host"
+			if tc.discovered {
+				wantSource = "passive-test"
+				if tc.active {
+					wantSource = "generated"
+				}
+			}
+			assert.Equal(t, wantSource, out.Observation.Addresses.Probes[0].Source)
 		})
 	}
 }

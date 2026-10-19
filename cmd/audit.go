@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -13,9 +14,16 @@ import (
 
 	"github.com/adedayo/vantage/pkg/audit"
 	"github.com/adedayo/vantage/pkg/ct"
+	"github.com/adedayo/vantage/pkg/discovery"
 )
 
 var (
+	auditTakeoverHosts    bool
+	auditDiscover         bool
+	auditDiscoverActive   bool
+	auditDiscoverBudget   int
+	auditDiscoverMaxHosts int
+	auditDiscoverHistory  string
 	auditProfile          string
 	auditVantage          string
 	auditChecks           []string
@@ -74,6 +82,30 @@ having authority to assess every domain and host you target.`,
 		if auditListChecks {
 			return listChecks(cmd.Context(), assessor)
 		}
+		if err := validateTakeoverHostOutput(cmd); err != nil {
+			return withExitCode(ExitUsage, err)
+		}
+		discoveryOptions := discovery.Options{
+			Active: auditDiscoverActive, Budget: auditDiscoverBudget,
+			MaxHosts: auditDiscoverMaxHosts, HistoryDir: auditDiscoverHistory,
+		}
+		if err := discoveryOptions.Validate(); err != nil {
+			return withExitCode(ExitUsage, err)
+		}
+		if !auditDiscover && (auditDiscoverActive || auditDiscoverBudget != 0 ||
+			auditDiscoverMaxHosts != 0 || auditDiscoverHistory != "") {
+			return withExitCode(ExitUsage, fmt.Errorf("error: discovery options require --discover"))
+		}
+		if auditDiscover && auditNoNetwork {
+			return withExitCode(ExitUsage, fmt.Errorf("error: --discover cannot be combined with --no-network"))
+		}
+		if auditDiscover && discoveryOptions.HistoryDir == "" {
+			dir, err := os.UserConfigDir()
+			if err != nil {
+				return withExitCode(ExitError, fmt.Errorf("error: discovery history directory: %w", err))
+			}
+			discoveryOptions.HistoryDir = filepath.Join(dir, "vantage", "discovery")
+		}
 
 		profile, err := audit.ParseProfile(auditProfile)
 		if err != nil {
@@ -118,6 +150,8 @@ having authority to assess every domain and host you target.`,
 		}
 
 		req := audit.Request{
+			Discover:            auditDiscover,
+			Discovery:           discoveryOptions,
 			Targets:             targets,
 			Selection:           selection,
 			Hosts:               hosts,
@@ -144,6 +178,9 @@ having authority to assess every domain and host you target.`,
 		if err != nil {
 			return withExitCode(ExitError, err)
 		}
+		if auditTakeoverHosts {
+			return emitTakeoverHosts(cmd.OutOrStdout(), cmd.ErrOrStderr(), result)
+		}
 		return emit(result)
 	},
 }
@@ -167,9 +204,8 @@ func newAssessor() (audit.Assessor, error) {
 
 // collectHosts gathers the hostnames to assess for subdomain takeover.
 //
-// Nothing is inferred: only names the operator supplied are examined. Guessing
-// subdomains would be enumeration by brute force, which spec 012 forbids, and
-// would report on hosts the domain never published.
+// Discovery is a separate, explicit pre-check stage; this only reads operator
+// input and does not generate names.
 func collectHosts() ([]string, error) {
 	hosts := append([]string{}, auditHosts...)
 	if auditHostsFile != "" {
@@ -326,6 +362,18 @@ func listChecks(ctx context.Context, assessor audit.Assessor) error {
 
 func init() {
 	f := auditCmd.Flags()
+	f.BoolVar(&auditTakeoverHosts, "takeover-hosts", false,
+		"Print only hostnames with high-confidence takeover or unrelated cloud-identity indicators, not proven claimability. Warnings go to stderr.")
+	f.BoolVar(&auditDiscover, "discover", false,
+		"Combine external CT/passive hostname sources and local history before assessment. Inventory is best effort.")
+	f.BoolVar(&auditDiscoverActive, "discover-active", false,
+		"Also try bounded DNS hostname guesses; requires --discover. Wildcard DNS suppresses guesses.")
+	f.IntVar(&auditDiscoverBudget, "discover-budget", 0,
+		"Maximum generated hostname candidates; requires --discover-active. 0 uses 200.")
+	f.IntVar(&auditDiscoverMaxHosts, "discover-max-hosts", 0,
+		"Maximum discovered names to validate; requires --discover. 0 uses 1000; omissions are reported.")
+	f.StringVar(&auditDiscoverHistory, "discover-history-dir", "",
+		"Discovery history directory. Default: vantage/discovery under the user configuration directory.")
 	f.StringVar(&auditProfile, "profile", string(audit.ProfileStandard),
 		fmt.Sprintf("Breadth of assessment: %s.", strings.Join(audit.Profiles(), ", ")))
 	f.StringVar(&auditVantage, "from", string(audit.DefaultVantage),

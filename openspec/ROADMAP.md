@@ -17,6 +17,11 @@ includes it, `deep` included, and it has no scheduling.
 
 ## Dependency graph
 
+Spec `018` is implemented. It adds external hostname discovery before the
+existing assessment pipeline: combined CT and passive host search, optional
+bounded DNS guessing, local history and explicit discovery coverage. No DNS
+zone access is required. See `changes/018-external-hostname-discovery/spec.md`.
+
 ```
 009 findings & reporting  ──┬──> 010 aggregate audit ──┬──> 013 baseline & drift
                             │                          │

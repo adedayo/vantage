@@ -139,6 +139,8 @@ lookup is required for `SURF-NET-002`.
 ## Ethical and Safety Requirements
 1. All checks MUST be **passive or minimally interactive**. No brute force, no
    credential guessing, no exploitation, no resource claiming.
+   Change 018 permits bounded DNS hostname guessing only with explicit active
+   discovery consent; the prohibition remains for other modes and techniques.
 2. Checks that query the target's own infrastructure (AXFR, lame delegation,
    open recursion) MUST be documented as such and be individually skippable.
 3. Rate limiting per spec `010` applies; the tool MUST NOT resemble an attack.

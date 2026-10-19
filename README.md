@@ -288,8 +288,8 @@ radius before you invoke anything.
 
 ### Third-party services
 
-Two checks consult services that are neither yours nor the target's, and both
-say so in the report:
+Several checks and optional discovery consult services that are neither yours
+nor the target's, and say so in the report:
 
 - **`net`** attributes each address in the estate to a hosting provider, using
   the published address ranges of AWS, Google Cloud, Cloudflare and Fastly. It
@@ -315,6 +315,11 @@ say so in the report:
   TLS handshake and one plain-HTTP `GET /` per selected address, follows no
   redirects, and retains no response body. A reassigned address belongs to
   another party, so this check sends that party an ordinary client request.
+
+- **`--discover`** queries both CT services and
+  `https://api.hackertarget.com/hostsearch/`, combining their hostname results.
+  Each service receives the target domain. Optional `--discover-active` also
+  sends bounded candidate queries through the configured DNS resolver.
 
 ```sh
 vantage audit example.com --enumerate
@@ -364,6 +369,110 @@ merely shared a certificate. **Only pivot against domains you are authorised to
 assess** - the flag will happily walk into estates that are not yours, and the
 tool cannot tell the difference.
 
+### External hostname discovery
+
+CT alone is not a complete hostname inventory. For broader outside-in discovery,
+combine CT providers, historical certificate names, passive host search and
+previously retained names before assessment:
+
+```sh
+vantage audit example.com --discover --checks tko,dangle -o json
+```
+
+This explicitly selects the direct-address check as well as CNAME assessment.
+`--discover` alone does not enable `dangle`. It needs no DNS-zone access, target
+credentials or provider API keys. It queries Cert Spotter (up to ten pages),
+crt.sh including expired certificates, and HackerTarget's passive host search.
+Sources are combined, not used only as fallbacks. Each response is limited to
+8 MiB. Only current DNS answers, never historical dataset addresses, are probed.
+
+Optionally permit a bounded set of generic hostname guesses and variants:
+
+```sh
+vantage audit example.com --discover --discover-active \
+  --discover-budget 200 --checks tko,dangle -o json
+```
+
+Active discovery uses the configured rate-limited resolver. Three random-name
+controls run first; wildcard responses or inconclusive controls suppress guesses
+instead of inventing assets. Passive names remain assessable. No guesses run
+without `--discover-active`. This is different from `--pivot`: it stays inside
+the named domain.
+
+| Option | Default and meaning |
+|---|---|
+| `--discover-max-hosts` | 1,000 discovered candidates validated; omissions are reported |
+| `--discover-budget` | 200 generated candidates; requires `--discover-active` |
+| `--discover-history-dir` | `vantage/discovery` beneath the OS user configuration directory |
+| `--probe-address-budget` | Existing independent limit of 64 name/address pairs; skipped pairs are reported |
+
+Positively resolving names and their sources are retained in private local
+history and re-resolved on later discovery runs, including names subsequently
+retired. History is not a current-DNS cache and does not install a scheduler.
+Concurrent updates merge within one process; separate CLI processes use atomic
+replacement with last-writer-wins semantics. Protect the history as an asset
+inventory. Remove the relevant domain JSON file to forget its retained names.
+
+The `discovery` result entry is always emitted for `--discover`, even with
+`--checks tko,dangle`. Its typed `observation.discovery` includes per-source
+states, per-name provenance and DNS status, omissions, guessing limits and
+history errors. Partial discovery reports `check_failed` without discarding
+usable names and exits 4 (unless `--fail-on` takes precedence). With `go run`,
+Go prints `exit status 4` and itself exits 1; use a built binary when consuming
+the process exit codes. An `ok` discovery means the configured bounded process completed,
+not that all hostnames were found. The grade describes assessed findings,
+**not discovery completeness**.
+
+HackerTarget's free response may stop near 50 names and its API has a daily
+quota; that limit is reported, not worked around with extra queries. Discovery
+queries providers on each run; it does not use the CT-only cache described below.
+Avoid frequent automated runs against free APIs. Provider failures, including
+HTTP 429, are visible; no-key discovery cannot guarantee any particular name.
+`--enumerate` remains the previous CT-only mode; when combined, `--discover`
+takes precedence. Discovery is incompatible with `--no-network`.
+
+### Hostname-only takeover indicators
+
+For a human-readable report, omit `--takeover-hosts` and `--format json`.
+Text output puts findings under **Results**, followed by check posture and
+**Coverage and warnings**, grouped by target and check. Discovery source
+failures and limits appear after findings, not mixed into them.
+Takeover and dangling-address findings include a plain-language **Risk** and
+**Affected hostname** before technical evidence. Suspected takeover exposure,
+unverified candidates and informational reliability observations are distinguished;
+no finding is presented as proof that a resource can be claimed.
+
+There is no exhaustive or unbounded "full discovery" mode. The broadest
+existing combination is `--discover --discover-active --checks tko,dangle`.
+`--discover-max-hosts`, `--discover-budget` and `--probe-address-budget` control
+independent limits. Raising one does not raise the others or guarantee a complete
+inventory.
+
+To produce a pipeline-friendly list instead of a full report:
+
+```sh
+vantage audit example.com --discover --discover-active \
+  --checks tko,dangle --takeover-hosts > takeover-hosts.txt
+```
+
+`--takeover-hosts` prints sorted, unique affected hostnames, one per line.
+It includes only unsuppressed **High-confidence** `SURF-TKO-001`,
+`SURF-TKO-002` and `SURF-DANGLE-001` findings. Wildcard-demoted findings,
+weaker candidates, nameserver findings and informational load-balancer or
+refused-port observations are excluded. A hostname in this list has strong
+takeover indicators, **not proven claimability**.
+
+Warnings and the claimability caveat go to stderr; no matching findings means
+empty stdout, not proof that every hostname is safe. Partial-result exit 4
+and `--fail-on` exit 3 retain their usual meanings across all selected checks.
+`--severity` still filters the list. Output-format/projection flags (`--format`,
+`--summary`, `--fields`, `--no-catalogue-text`, `--findings`) cannot be combined
+with this option. Discovery and probes run only when explicitly selected as
+in the example; this output option does not enable them.
+Hostname-only output writes the results first, then a result count and grouped
+coverage diagnostics on stderr. Redirect stderr to a separate file when consuming
+the host list in a pipeline.
+
 ### Caches
 
 Provider ranges and CT results are cached under `~/.cache/vantage`
@@ -397,9 +506,9 @@ going through a resolver:
 - **`ns`** asks each authoritative server for the zone's SOA, to see which of
   them answer authoritatively and whether they agree; and asks each one to
   resolve a foreign name, to see whether it is an open resolver.
-- **`tko`** follows the alias chain of each host you name and checks whether
+- **`tko`** follows the alias chain of each supplied or discovered host and checks whether
   its target still exists. It never claims a resource, and it never guesses
-  hostnames - it assesses the apex plus whatever you supply:
+  hostnames itself - it assesses the apex plus supplied or explicitly discovered names:
 
 ```sh
 vantage audit example.com --checks tko --hosts www.example.com,assets.example.com

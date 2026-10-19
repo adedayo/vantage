@@ -11,6 +11,7 @@ import (
 
 	vantage "github.com/adedayo/vantage/pkg"
 	"github.com/adedayo/vantage/pkg/analyse"
+	"github.com/adedayo/vantage/pkg/discovery"
 	"github.com/adedayo/vantage/pkg/finding"
 	"github.com/adedayo/vantage/pkg/netattr"
 	"github.com/adedayo/vantage/pkg/probe"
@@ -27,6 +28,11 @@ const (
 
 // Runner executes checks against targets.
 type Runner struct {
+	Discover  bool
+	Discovery discovery.Options
+	// DiscoverySources overrides providers, allowing controlled embedding/tests.
+	// Nil uses the declared defaults through HTTP; an empty slice disables them.
+	DiscoverySources []discovery.Source
 	// Checks to run against every target.
 	Checks []Check
 	// Resolver is the DNS egress every check queries through. It is required:
@@ -123,6 +129,9 @@ type targetResult struct {
 // structured error and the remaining checks continue. A partial answer that
 // says which parts are missing is far more useful than no answer at all.
 func (r *Runner) Run(ctx context.Context, result *finding.Result, targets ...string) error {
+	if err := validateDiscovery(r.Discover, r.NoNetwork, r.Discovery); err != nil {
+		return err
+	}
 	if len(r.Checks) == 0 {
 		return errors.New("error: no checks selected")
 	}
@@ -181,7 +190,7 @@ func (r *Runner) Run(ctx context.Context, result *finding.Result, targets ...str
 				Phase:       PhaseTargetCompleted,
 				Target:      target,
 				TargetsDone: completed, TargetsTotal: len(targets),
-				ChecksDone: len(out.checks), ChecksTotal: len(r.Checks),
+				ChecksDone: len(out.checks), ChecksTotal: r.checkCount(),
 			})
 		}(i, target)
 	}
@@ -204,6 +213,9 @@ func (r *Runner) Run(ctx context.Context, result *finding.Result, targets ...str
 	result.Finalise()
 	result.Summary.Grade = Grade(result.Findings)
 	result.Summary.GradeVersion = GradeVersion
+	if r.Discover {
+		result.Summary.GradeScope = "Assessed findings only; external hostname discovery is best effort."
+	}
 
 	return ctx.Err()
 }
@@ -211,6 +223,7 @@ func (r *Runner) Run(ctx context.Context, result *finding.Result, targets ...str
 // runTarget assesses one target with all selected checks.
 func (r *Runner) runTarget(ctx context.Context, index int, target string, totalTargets int, relatedTargets []string) targetResult {
 	out := targetResult{index: index, target: target}
+	totalChecks := r.checkCount()
 
 	r.emit(Progress{
 		Phase:  PhaseTargetStarted,
@@ -219,7 +232,7 @@ func (r *Runner) runTarget(ctx context.Context, index int, target string, totalT
 		// not a count; report only the total and let the consumer track its
 		// own arithmetic from the completion events.
 		TargetsTotal: totalTargets,
-		ChecksTotal:  len(r.Checks),
+		ChecksTotal:  totalChecks,
 	})
 
 	checkConcurrency := r.CheckConcurrency
@@ -256,7 +269,55 @@ func (r *Runner) runTarget(ctx context.Context, index int, target string, totalT
 	// operator supplied, which is exactly what would have happened without
 	// enumeration, and the ct check reports the failure in its own result
 	// rather than the whole run stopping because a third party was unavailable.
-	if r.Enumerate && !r.NoNetwork {
+	if r.Discover {
+		report, err := discovery.Run(ctx, target, t.Hosts, r.discoverySources(), t.Cache.Exchange, r.Discovery)
+		state := finding.StateOK
+		records := append([]string(nil), report.Warnings...)
+		for _, source := range report.Sources {
+			records = append(records, fmt.Sprintf("%s: %s, %d hostnames", source.Name, source.State, source.Count))
+			if source.Error != "" {
+				records = append(records, finding.RecordPrefixWarning+" "+source.Name+": "+source.Error)
+			}
+			for _, warning := range source.Warnings {
+				records = append(records, finding.RecordPrefixWarning+" "+warning)
+			}
+		}
+		records = append(records, fmt.Sprintf("%d candidates; %d validated; %d omitted; %d active guesses; active limited=%t; active suppressed=%t",
+			report.Candidates, len(report.Hosts), report.Omitted, report.Generated, report.ActiveLimited, report.ActiveSuppressed))
+		if report.Partial || err != nil {
+			state = finding.StateCheckFailed
+		}
+		if err != nil {
+			out.errs = append(out.errs, ClassifyError("discovery", target, err))
+		} else if report.Partial {
+			out.errs = append(out.errs, finding.CheckError{
+				Check: "discovery", Target: target, Code: finding.ErrCodeDiscoveryIncomplete,
+				Message: "Discovery is partial; inspect observation.discovery for source failures, limits and DNS/history errors.",
+			})
+		}
+		out.checks = append(out.checks, finding.CheckResult{
+			Check: "discovery", Target: target, State: state, Records: records,
+			Observation: &finding.Observation{Discovery: &report},
+		})
+		r.emit(Progress{Phase: PhaseCheckCompleted, Target: target,
+			Check: "discovery", State: state, TargetsTotal: totalTargets,
+			ChecksDone: 1, ChecksTotal: totalChecks})
+		// Explicit hosts are preserved even when discovery's validation budget
+		// is exhausted. Generated names need a positive answer; passive names
+		// with unknown DNS remain assessable so failures cannot erase assets.
+		for _, host := range report.Hosts {
+			if host.Status == "absent" {
+				continue
+			}
+			generatedOnly := len(host.Sources) == 1 && host.Sources[0] == "generated"
+			if generatedOnly && host.Status != "resolves" {
+				continue
+			}
+			t.Hosts = append(t.Hosts, host.Name)
+			t.HostSources[host.Name] = strings.Join(host.Sources, ",")
+		}
+		t.Hosts = dedupeHosts(t.Hosts)
+	} else if r.Enumerate && !r.NoNetwork {
 		if discovered, err := enumerateCT(ctx, t.Cache, target); err == nil {
 			ctHosts := analyse.CTHostNames(discovered)
 			for _, host := range ctHosts {
@@ -332,7 +393,7 @@ func (r *Runner) runTarget(ctx context.Context, index int, target string, totalT
 				Phase:  PhaseCheckCompleted,
 				Target: target, Check: name, State: state,
 				TargetsTotal: totalTargets,
-				ChecksDone:   checksDone, ChecksTotal: len(r.Checks),
+				ChecksDone:   checksDone, ChecksTotal: totalChecks,
 			})
 		}(check)
 	}

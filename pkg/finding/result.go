@@ -14,7 +14,7 @@ import (
 //
 // Once released this is a public contract — agents and SIEM pipelines key on it
 // — so it deserves the same care as the library API.
-const SchemaVersion = "1.2"
+const SchemaVersion = "1.3"
 
 // State distinguishes the three outcomes that a naive report would conflate.
 //
@@ -44,6 +44,7 @@ type ErrorCode string
 
 // Error codes. New codes may be added; existing codes never change meaning.
 const (
+	ErrCodeDiscoveryIncomplete ErrorCode = "DISCOVERY_INCOMPLETE"
 	ErrCodeResolverUnreachable ErrorCode = "RESOLVER_UNREACHABLE"
 	ErrCodeTimeout             ErrorCode = "TIMEOUT"
 	ErrCodeNotFound            ErrorCode = "NOT_FOUND"
@@ -92,6 +93,8 @@ type CheckResult struct {
 // unaffected, and none has to interpret an untyped payload to discover what it
 // received.
 type Observation struct {
+	// Discovery describes inventory coverage separately from assessed findings.
+	Discovery *observation.Discovery `json:"discovery,omitempty"`
 	// Network is address attribution: provider, region, jurisdiction, and the
 	// provenance of the data that produced them.
 	Network *observation.Network `json:"network,omitempty"`
@@ -159,6 +162,8 @@ type Summary struct {
 	Total      int    `json:"total"`
 	Suppressed int    `json:"suppressed"`
 	Grade      string `json:"grade,omitempty"`
+	// GradeScope qualifies discovery-enabled grades without changing scoring.
+	GradeScope string `json:"grade_scope,omitempty"`
 	// GradeVersion identifies the algorithm that produced Grade. A grade whose
 	// meaning can change silently between releases makes trend comparison
 	// worthless, so consumers need to know which version they are reading.
@@ -255,8 +260,8 @@ func (r *Result) Finalise() {
 	// Recount from scratch, but keep any grade already assigned. Grading is a
 	// policy decision made by the caller, not something the counts imply, and
 	// Finalise may legitimately be called more than once before output.
-	grade, gradeVersion := r.Summary.Grade, r.Summary.GradeVersion
-	r.Summary = Summary{Grade: grade, GradeVersion: gradeVersion}
+	grade, gradeVersion, gradeScope := r.Summary.Grade, r.Summary.GradeVersion, r.Summary.GradeScope
+	r.Summary = Summary{Grade: grade, GradeVersion: gradeVersion, GradeScope: gradeScope}
 	for _, f := range r.Findings {
 		if f.Suppressed {
 			r.Summary.Suppressed++

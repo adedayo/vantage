@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	vantage "github.com/adedayo/vantage/pkg"
+	"github.com/adedayo/vantage/pkg/discovery"
 	"github.com/adedayo/vantage/pkg/finding"
 	"github.com/adedayo/vantage/pkg/netattr"
 	"github.com/adedayo/vantage/pkg/probe"
@@ -57,6 +58,10 @@ type Progress struct {
 // configuration, so that two concurrent requests under different scopes cannot
 // interfere with one another.
 type Request struct {
+	// Discover unions external hostname sources before selected checks run.
+	Discover bool
+	// Discovery bounds optional guessing, validation and explicit history.
+	Discovery discovery.Options
 	// Targets are the domains to assess.
 	Targets []string
 	// Selection chooses the checks. The zero value resolves to the standard
@@ -64,7 +69,7 @@ type Request struct {
 	// opinion.
 	Selection Selection
 	// Hosts are additional names within the targets to assess, for the checks
-	// that examine individual hosts. Nothing is ever guessed to fill this.
+	// that examine individual hosts. Discovery is enabled separately.
 	Hosts []string
 	// ProbeAddresses explicitly enables the opt-in direct-address identity
 	// check. It is separate from Profiles so its egress is always deliberate.
@@ -130,6 +135,8 @@ type ProfileCapability struct {
 // run time with nowhere to go and is silently dropped. Fetching the catalogue
 // means the consumer can instead detect the gap and fail loudly.
 type Capabilities struct {
+	// DiscoveryEgress declares the optional pre-check discovery pipeline.
+	DiscoveryEgress EgressProfile `json:"discovery_egress"`
 	// Version is the library version, for provenance on stored results.
 	Version string `json:"version"`
 	// SchemaVersion is the result schema the library emits.
@@ -179,9 +186,10 @@ func (r *Runner) Catalogue(ctx context.Context) (Capabilities, error) {
 	}
 
 	caps := Capabilities{
-		Version:       r.version(),
-		SchemaVersion: finding.SchemaVersion,
-		GradeVersion:  GradeVersion,
+		DiscoveryEgress: discoveryEgress(),
+		Version:         r.version(),
+		SchemaVersion:   finding.SchemaVersion,
+		GradeVersion:    GradeVersion,
 	}
 
 	for _, desc := range Descriptions() {
@@ -217,6 +225,9 @@ func (r *Runner) Catalogue(ctx context.Context) (Capabilities, error) {
 
 // Assess implements Assessor.
 func (r *Runner) Assess(ctx context.Context, req Request) (*finding.Result, error) {
+	if err := validateDiscovery(req.Discover, req.Selection.NoNetwork, req.Discovery); err != nil {
+		return nil, err
+	}
 	if req.ProbeAddressBudget < 0 {
 		return nil, fmt.Errorf("error: probe-address-budget must not be negative")
 	}
@@ -228,6 +239,9 @@ func (r *Runner) Assess(ctx context.Context, req Request) (*finding.Result, erro
 	}
 
 	run := &Runner{
+		Discover:            req.Discover,
+		Discovery:           req.Discovery,
+		DiscoverySources:    r.DiscoverySources,
 		Checks:              checks,
 		Resolver:            r.Resolver,
 		HTTP:                r.HTTP,
@@ -309,6 +323,13 @@ func WithRangeStore(store netattr.RangeStore) Option {
 // a guarded client to enforce scope at the transport.
 func WithHTTPClient(hc vantage.Doer) Option {
 	return func(r *Runner) { r.HTTP = hc }
+}
+
+// WithDiscoverySources replaces the default datasets. Custom sources must use
+// the consumer's authorised egress; an empty slice enables history-only runs.
+func WithDiscoverySources(sources []discovery.Source) Option {
+	copied := append([]discovery.Source{}, sources...)
+	return func(r *Runner) { r.DiscoverySources = copied }
 }
 
 // WithDialer sets the guarded transport used by direct target-address probes.

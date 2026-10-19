@@ -68,13 +68,17 @@ func renderText(w io.Writer, result *finding.Result, opts Options) error {
 	if len(result.Targets) == 0 {
 		fmt.Fprintf(w, "%s\n", result.Summary.Describe())
 	}
-
 	if opts.Summary {
-		return renderPosture(w, result, opts)
+		if err := renderPosture(w, result, opts); err != nil {
+			return err
+		}
+		return RenderCoverage(w, result)
 	}
 
-	if len(result.Findings) > 0 {
-		fmt.Fprintln(w)
+	fmt.Fprintln(w, "\nResults")
+	fmt.Fprintln(w, "-------")
+	if len(result.Findings) == 0 {
+		fmt.Fprintln(w, "No findings on the assets assessed. See coverage below.")
 	}
 	for _, f := range result.Findings {
 		label := strings.ToUpper(f.Severity.String())
@@ -88,8 +92,26 @@ func renderText(w io.Writer, result *finding.Result, opts Options) error {
 		if len(result.Targets) > 1 {
 			fmt.Fprintf(w, "          Target: %s\n", f.Target)
 		}
+		if risk := takeoverRisk(f.ID); risk != "" {
+			fmt.Fprintf(w, "%sRisk: %s\n", detailIndent,
+				wrap(risk, textWidth-len(detailIndent)-len("Risk: ")))
+			hosts := map[string]bool{}
+			for _, e := range f.Evidence {
+				host := ""
+				switch {
+				case f.Check == "tko" && e.Kind == "dns-record" && e.Type == "CNAME":
+					host = e.Name
+				case e.Name == "dangle.host" || e.Name == "takeover.nameserver":
+					host = e.Value
+				}
+				if host != "" && !hosts[host] {
+					fmt.Fprintf(w, "%sAffected hostname: %s\n", detailIndent, host)
+					hosts[host] = true
+				}
+			}
+		}
 		if f.Description != "" && !opts.Quiet {
-			fmt.Fprintf(w, "%s%s\n", detailIndent, wrap(f.Description, textWidth-len(detailIndent), detailIndent))
+			fmt.Fprintf(w, "%s%s\n", detailIndent, wrap(f.Description, textWidth-len(detailIndent)))
 		}
 		for _, e := range f.Evidence {
 			fmt.Fprintf(w, "%s%s %s\n", detailIndent, paint(ansiDim, "Evidence:"), evidenceLine(e))
@@ -99,12 +121,12 @@ func renderText(w io.Writer, result *finding.Result, opts Options) error {
 		if f.Basis != "" && !opts.Quiet {
 			const basisLabel = "Basis: "
 			fmt.Fprintf(w, "%s%s%s\n", detailIndent, paint(ansiDim, basisLabel),
-				wrap(f.Basis, textWidth-len(detailIndent)-len(basisLabel), detailIndent))
+				wrap(f.Basis, textWidth-len(detailIndent)-len(basisLabel)))
 		}
 		if f.Remediation != "" && !opts.Quiet {
 			const fixLabel = "Fix: "
 			fmt.Fprintf(w, "%s%s%s\n", detailIndent, paint(ansiDim, fixLabel),
-				wrap(f.Remediation, textWidth-len(detailIndent)-len(fixLabel), detailIndent))
+				wrap(f.Remediation, textWidth-len(detailIndent)-len(fixLabel)))
 		}
 		if f.Confidence < finding.ConfidenceHigh {
 			fmt.Fprintf(w, "          %s\n",
@@ -117,17 +139,29 @@ func renderText(w io.Writer, result *finding.Result, opts Options) error {
 		return err
 	}
 
-	if len(result.Errors) > 0 {
-		fmt.Fprintf(w, "\n%s\n", paint(ansiYellow, "Checks that could not complete:"))
-		for _, e := range result.Errors {
-			retry := ""
-			if e.Retryable {
-				retry = " (retryable)"
-			}
-			fmt.Fprintf(w, "  %-14s %s [%s]%s\n", e.Check, e.Message, e.Code, retry)
-		}
+	return RenderCoverage(w, result)
+}
+
+func takeoverRisk(id string) string {
+	switch id {
+	case "SURF-TKO-001", "SURF-TKO-002":
+		return "Subdomain takeover exposure. An unclaimed third-party service could let another party serve content under your hostname. Claimability has not been proven."
+	case "SURF-TKO-003":
+		return "Possible subdomain takeover; unverified. Confirm that the third-party service is still controlled by your organisation."
+	case "SURF-TKO-004":
+		return "Broken DNS alias and potential subdomain takeover if its target becomes claimable. Current claimability is unknown."
+	case "SURF-TKO-005":
+		return "Potential DNS takeover. If the missing nameserver name can be registered, another party could control DNS answers for this zone. Registration availability has not been verified."
+	case "SURF-DANGLE-001":
+		return "Suspected dangling DNS / subdomain takeover exposure. This hostname points to infrastructure presenting an unrelated trusted identity. Visitors or traffic may reach another party. Reassignment and claimability are not proven."
+	case "SURF-DANGLE-002":
+		return "Possible dangling DNS / subdomain takeover exposure. The endpoint presents an unrelated identity or redirect, but the evidence is weaker. Ownership and claimability are unknown."
+	case "SURF-DANGLE-004":
+		return "Informational DNS reliability concern, not evidence of takeover. A fixed address may stop working when a load balancer rotates addresses."
+	case "SURF-DANGLE-005":
+		return "Informational availability concern, not evidence of takeover. HTTP and TLS refuse connections; check whether the service was retired."
 	}
-	return nil
+	return ""
 }
 
 // targetSummary counts the findings belonging to one target.
@@ -210,36 +244,81 @@ func renderPosture(w io.Writer, result *finding.Result, opts Options) error {
 		fmt.Fprintf(w, "         %s\n",
 			"\u2713 present   \u2717 not found   ! check failed   \u2013 not checked")
 	}
-	return renderWarnings(w, result)
+	return nil
 }
 
-// renderWarnings surfaces records a check marked as warnings.
-//
-// A check can succeed and still have been unable to do its whole job — the
-// provider ranges for one cloud may be unreachable while the rest load. That
-// degradation is visible in structured output, but text is the default and the
-// most common invocation, and "no findings (grade A)" printed over a check that
-// silently lost half its coverage is the most misleading thing this tool could
-// say.
-func renderWarnings(w io.Writer, result *finding.Result) error {
-	var warnings []string
-	seen := map[string]bool{}
+// RenderCoverage groups diagnostics separately from findings. It is also used
+// on stderr by hostname-only output, keeping both presentations consistent.
+func RenderCoverage(w io.Writer, result *finding.Result) error {
+	var text strings.Builder
+	fmt.Fprintln(&text, "\nCoverage and warnings")
+	fmt.Fprintln(&text, "---------------------")
+	fmt.Fprintln(&text, "Results apply only to assessed assets; discovery is not exhaustive.")
+	fmt.Fprintln(&text, "The grade describes assessed findings, not inventory completeness.")
 	for _, c := range result.Checks {
-		for _, r := range c.Records {
-			if !strings.HasPrefix(r, finding.RecordPrefixWarning) || seen[r] {
-				continue
+		var lines []string
+		seen := map[string]bool{}
+		add := func(line string) {
+			if !seen[line] {
+				seen[line] = true
+				lines = append(lines, line)
 			}
-			seen[r] = true
-			warnings = append(warnings,
-				strings.TrimSpace(strings.TrimPrefix(r, finding.RecordPrefixWarning)))
+		}
+		if c.Observation != nil && c.Observation.Discovery != nil {
+			d := c.Observation.Discovery
+			add(fmt.Sprintf("Discovery: %d candidates, %d validated, %d omitted; %d generated guesses.",
+				d.Candidates, len(d.Hosts), d.Omitted, d.Generated))
+			for _, s := range d.Sources {
+				add(fmt.Sprintf("Source %s: %s (%d hostnames)", s.Name, s.State, s.Count))
+				if s.Error != "" {
+					add("Warning: " + strings.TrimPrefix(s.Error, "error: "))
+				}
+				for _, warning := range s.Warnings {
+					add("Warning: " + warning)
+				}
+			}
+			for _, warning := range d.Warnings {
+				add(warning)
+			}
+			if d.ActiveLimited {
+				add("Warning: Active guessing reached its candidate budget.")
+			}
+			if d.ActiveSuppressed {
+				add("Warning: Active guesses were suppressed by wildcard controls.")
+			}
+		}
+		for _, r := range c.Records {
+			if strings.HasPrefix(r, finding.RecordPrefixWarning) {
+				warning := strings.TrimSpace(strings.TrimPrefix(r, finding.RecordPrefixWarning))
+				duplicate := false
+				if c.Observation != nil && c.Observation.Discovery != nil {
+					for _, source := range c.Observation.Discovery.Sources {
+						if source.Error != "" && warning == source.Name+": "+source.Error {
+							duplicate = true
+						}
+					}
+				}
+				if !duplicate {
+					add("Warning: " + warning)
+				}
+			}
+		}
+		if len(lines) == 0 && c.State != finding.StateCheckFailed && c.State != finding.StateNotChecked {
+			continue
+		}
+		fmt.Fprintf(&text, "\n  %s / %s [%s]\n", c.Target, c.Check, c.State)
+		for _, line := range lines {
+			fmt.Fprintf(&text, "    %s\n", line)
 		}
 	}
-	for _, warning := range warnings {
-		if _, err := fmt.Fprintf(w, "Warning: %s\n", warning); err != nil {
-			return err
+	if len(result.Errors) > 0 {
+		fmt.Fprintln(&text, "\n  Checks that could not complete:")
+		for _, e := range result.Errors {
+			fmt.Fprintf(&text, "    %s / %s [%s]: %s\n", e.Target, e.Check, e.Code, e.Message)
 		}
 	}
-	return nil
+	_, err := io.WriteString(w, text.String())
+	return err
 }
 
 func evidenceLine(e finding.Evidence) string {
@@ -254,7 +333,7 @@ func evidenceLine(e finding.Evidence) string {
 }
 
 // wrap breaks text at width, indenting continuation lines.
-func wrap(text string, width int, indent string) string {
+func wrap(text string, width int) string {
 	words := strings.Fields(text)
 	if len(words) == 0 {
 		return ""
@@ -270,7 +349,7 @@ func wrap(text string, width int, indent string) string {
 		line += " " + word
 	}
 	lines = append(lines, line)
-	return strings.Join(lines, "\n"+indent)
+	return strings.Join(lines, "\n"+detailIndent)
 }
 
 // renderJSON writes the complete envelope.

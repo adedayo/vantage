@@ -68,8 +68,8 @@ type Target struct {
 	// needing the same record do not each pay for it.
 	Cache *Cache
 	// Hosts are additional names under the domain to assess, supplied by the
-	// caller. Checks that examine individual hosts — subdomain takeover — use
-	// them; the rest ignore them. Nothing is ever guessed to fill this list.
+	// caller or explicit discovery. Checks that examine individual hosts use
+	// them; guessing is permitted only by the separate active-discovery option.
 	Hosts []string
 	// RelatedTargets are the other domains named in this assessment request.
 	RelatedTargets []string

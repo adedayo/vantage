@@ -270,11 +270,11 @@ func SameIdentity(a, b AddressProbe) bool {
 }
 
 func normalizedIdentityNames(names []string) []string {
-	normalized := make([]string, len(names))
+	normalised := make([]string, len(names))
 	for i, name := range names {
-		normalized[i] = strings.ToLower(strings.TrimSuffix(name, "."))
+		normalised[i] = strings.ToLower(strings.TrimSuffix(name, "."))
 	}
-	return normalized
+	return normalised
 }
 
 // Age reports how old the oldest provenance entry is at the given time, and

@@ -19,6 +19,8 @@ type ThirdPartyService string
 // service not listed here is a registry validation failure, which is the point:
 // a new external dependency must be a deliberate, reviewed act.
 const (
+	// ServiceHackerTarget is the passive hostname search API.
+	ServiceHackerTarget ThirdPartyService = "hackertarget"
 	// ServiceCertSpotter is the Cert Spotter Certificate Transparency API.
 	ServiceCertSpotter ThirdPartyService = "certspotter"
 	// ServiceCRTSh is crt.sh, the CT log search fallback.
@@ -37,6 +39,7 @@ const (
 // what lets an embedding consumer build an allowlist keyed on service name and
 // enforce it at the transport, without having to know the URLs itself.
 var serviceEndpoints = map[ThirdPartyService][]string{
+	ServiceHackerTarget:     {"api.hackertarget.com"},
 	ServiceCertSpotter:      {"api.certspotter.com"},
 	ServiceCRTSh:            {"crt.sh"},
 	ServiceAWSRanges:        {"ip-ranges.amazonaws.com"},

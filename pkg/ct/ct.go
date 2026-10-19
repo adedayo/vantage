@@ -98,6 +98,7 @@ func (o CollectOptions) maxSANs() int {
 
 // crtSh queries the crt.sh certificate search service.
 type crtSh struct {
+	History bool
 	// BaseURL allows a test to point at a local server. Empty uses crt.sh.
 	BaseURL string
 	// HTTP is the egress this source queries through. Nil uses the library
@@ -112,6 +113,9 @@ func CrtSh() Source { return crtSh{} }
 
 // CrtShWith returns a crt.sh Source that performs its requests through hc.
 func CrtShWith(hc d.Doer) Source { return crtSh{HTTP: hc} }
+
+// CrtShHistoryWith includes expired issuances for historical asset discovery.
+func CrtShHistoryWith(hc d.Doer) Source { return crtSh{HTTP: hc, History: true} }
 
 // Name implements Source.
 func (crtSh) Name() string { return "crt.sh" }
@@ -134,7 +138,9 @@ func (c crtSh) Search(ctx context.Context, domain string) ([]Certificate, error)
 	q := url.Values{}
 	q.Set("q", "%."+domain)
 	q.Set("output", "json")
-	q.Set("excluded", "expired")
+	if !c.History {
+		q.Set("excluded", "expired")
+	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"?"+q.Encode(), nil)
 	if err != nil {
