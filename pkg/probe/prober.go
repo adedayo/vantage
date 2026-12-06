@@ -37,6 +37,7 @@ type Profile struct {
 	HTTPUserAgent    string
 	HTTPMaxBodyBytes int64
 	IdentityOnly     bool
+	ProbeCrypto      bool
 	Now              func() time.Time
 }
 
@@ -142,6 +143,12 @@ func (p *ServiceProber) run(ctx context.Context, request Request, profile Profil
 			Profile: profile.Name, Now: profile.Now,
 			TLSConfig: profile.TLSConfig, ServerName: serverName,
 			IdentityOnly: profile.IdentityOnly,
+			ProbeCrypto:  profile.ProbeCrypto,
+		})
+	case observation.ServiceLayerSSH:
+		return SSH(ctx, request.Target, SSHOptions{
+			Dialer: profile.Dialer, Timeout: profile.Timeout,
+			Profile: profile.Name, Now: profile.Now,
 		})
 	case observation.ServiceLayerHTTP:
 		hostHeader := profile.HTTPHostHeader

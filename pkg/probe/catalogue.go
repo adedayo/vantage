@@ -54,7 +54,7 @@ func (s ServiceDefinition) Request(host string) Request {
 func CommonServices() []ServiceDefinition {
 	services := []ServiceDefinition{
 		{Name: "ftp", Rank: 8, Port: 21, Transport: transportTCP, Protocol: "ftp", Layer: observation.ServiceLayerTCP, Description: "File Transfer Protocol"},
-		{Name: "ssh", Rank: 3, Port: 22, Transport: transportTCP, Protocol: "ssh", Layer: observation.ServiceLayerTCP, Description: "Secure Shell"},
+		{Name: protocolSSH, Rank: 3, Port: 22, Transport: transportTCP, Protocol: protocolSSH, Layer: observation.ServiceLayerTCP, Description: "Secure Shell"},
 		{Name: "telnet", Rank: 33, Port: 23, Transport: transportTCP, Protocol: "telnet", Layer: observation.ServiceLayerTCP, Description: "Telnet"},
 		{Name: "smtp", Rank: 4, Port: 25, Transport: transportTCP, Protocol: protocolSMTP, Layer: observation.ServiceLayerStartTLS, Description: "SMTP with STARTTLS"},
 		{Name: "dns-tcp", Rank: 5, Port: 53, Transport: transportTCP, Protocol: "dns", Layer: observation.ServiceLayerTCP, Description: "DNS over TCP"},
@@ -180,7 +180,8 @@ func (s ServiceDefinition) Validate() error {
 	}
 	switch s.Layer {
 	case observation.ServiceLayerTCP, observation.ServiceLayerTLS,
-		observation.ServiceLayerHTTP, observation.ServiceLayerStartTLS:
+		observation.ServiceLayerHTTP, observation.ServiceLayerStartTLS,
+		observation.ServiceLayerSSH:
 		return nil
 	default:
 		return fmt.Errorf("service %q has unsupported probe layer %q", s.Name, s.Layer)

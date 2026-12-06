@@ -163,6 +163,8 @@ Use `@v1.1.0` in place of `@latest` to pin a version.
 | `ptr <domain>` | Reverse DNS lookup |
 | `dnsbl <domain> -b <zone>` | DNS blocklist reputation check |
 | `public-suffix <domain>` | Public Suffix List validation |
+| `crypto <host[:port]>` | Transport PQC audit for TLS, STARTTLS, and SSH KEXINIT (supports `--policy`, `--ssh`, `--starttls`, `-o cbom`) |
+| `capabilities` | Machine-readable JSON capability manifest for AI coding agents and automation (alias: `describe`) |
 | `catalogue` | List every finding vantage can report |
 | `explain <finding-id>` | Explain a finding and how to fix it |
 | `version` | Version, commit, build date and platform (also `--version`) |
@@ -225,6 +227,7 @@ vantage explain SURF-SPF-004
 | `-o ndjson` | One object per line; streams, and stays cheap in bulk |
 | `-o csv` | Flattened findings |
 | `-o sarif` | SARIF 2.1.0 for GitHub code scanning and similar |
+| `-o cbom` | CycloneDX 1.6 Cryptographic Bill of Materials (CBOM) JSON |
 
 | Flag | Purpose |
 |---|---|
@@ -257,6 +260,31 @@ Structured output distinguishes `ok`, `not_found`, `not_checked` and
 `check_failed`. "No record published" and "we could not tell" are different
 statements, and conflating them would let a reader conclude a control is missing
 when in truth it was never assessed.
+
+## Transport PQC audit and CycloneDX CBOM
+
+`vantage crypto` probes TLS, STARTTLS, and SSH endpoints using bounded,
+non-authenticating handshakes to evaluate Post-Quantum Cryptography (PQC)
+readiness against `nist-ir-8547`, `cnsa-2.0`, or `ncsc-uk` policies:
+
+```sh
+vantage crypto cloudflare.com
+vantage crypto example.com:443 --policy cnsa-2.0 -o cbom > transport-cbom.json
+vantage crypto bastion.example.com --ssh
+vantage crypto mail.example.com --starttls smtp --port 25
+```
+
+- **TLS & STARTTLS**: uses Go's standard-library ML-KEM hybrid support
+  (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`) to distinguish
+  hybrid PQC endpoints from classical-only TLS 1.3 and TLS 1.2-only hosts,
+  while recording leaf/chain key sizes, signature algorithms, and certificate
+  lifetime agility.
+- **SSH**: reads the RFC 4253 banner and `SSH_MSG_KEXINIT` packet without
+  authenticating to detect hybrid PQC key exchange (`mlkem768x25519-sha256`,
+  `sntrup761x25519-sha512@openssh.com`) and deprecated SHA-1/DSA algorithms.
+- **Agentic discovery**: run `vantage capabilities` (or `vantage describe`) for
+  a self-describing JSON manifest of commands, flags, PQC policy profiles,
+  formats, and exit codes.
 
 ## Network egress
 

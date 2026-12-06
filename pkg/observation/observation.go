@@ -164,31 +164,73 @@ const (
 	ServiceLayerTLS      ServiceLayer = "tls"
 	ServiceLayerHTTP     ServiceLayer = "http"
 	ServiceLayerStartTLS ServiceLayer = "starttls"
+	ServiceLayerSSH      ServiceLayer = "ssh"
 )
 
 // ServiceEvidence contains bounded facts gathered by a service probe. Empty
 // fields mean that the requested probe did not establish that fact.
 type ServiceEvidence struct {
-	Address                string   `json:"address,omitempty"`
-	ResponseClass          string   `json:"response_class,omitempty"`
-	TLSVersion             string   `json:"tls_version,omitempty"`
-	CipherSuite            string   `json:"cipher_suite,omitempty"`
-	CertificateSubject     string   `json:"certificate_subject,omitempty"`
-	CertificateIssuer      string   `json:"certificate_issuer,omitempty"`
-	CertificateExpiry      string   `json:"certificate_expiry,omitempty"`
-	CertificateNotBefore   string   `json:"certificate_not_before,omitempty"`
-	CertificateNames       []string `json:"certificate_names,omitempty"`
-	CertificateNameCount   int      `json:"certificate_name_count,omitempty"`
-	CertificateChainValid  *bool    `json:"certificate_chain_valid,omitempty"`
-	CertificateChainError  string   `json:"certificate_chain_error,omitempty"`
-	CertificateCoversSNI   *bool    `json:"certificate_covers_sni,omitempty"`
-	CertificateFingerprint string   `json:"certificate_fingerprint,omitempty"`
-	SNI                    string   `json:"sni,omitempty"`
-	HTTPStatus             int      `json:"http_status,omitempty"`
-	HSTS                   string   `json:"hsts,omitempty"`
-	Location               string   `json:"location,omitempty"`
-	Server                 string   `json:"server,omitempty"`
-	Error                  string   `json:"error,omitempty"`
+	Address                  string   `json:"address,omitempty"`
+	ResponseClass            string   `json:"response_class,omitempty"`
+	TLSVersion               string   `json:"tls_version,omitempty"`
+	CipherSuite              string   `json:"cipher_suite,omitempty"`
+	TLSNegotiatedGroup       string   `json:"tls_negotiated_group,omitempty"`
+	TLSNegotiatedGroups      []string `json:"tls_negotiated_groups,omitempty"`
+	TLSSupportedVersions     []string `json:"tls_supported_versions,omitempty"`
+	TLSPQCSupported          *bool    `json:"tls_pqc_supported,omitempty"`
+	CertificateSubject       string   `json:"certificate_subject,omitempty"`
+	CertificateIssuer        string   `json:"certificate_issuer,omitempty"`
+	CertificateExpiry        string   `json:"certificate_expiry,omitempty"`
+	CertificateNotBefore     string   `json:"certificate_not_before,omitempty"`
+	CertificateNames         []string `json:"certificate_names,omitempty"`
+	CertificateNameCount     int      `json:"certificate_name_count,omitempty"`
+	CertificateChainValid    *bool    `json:"certificate_chain_valid,omitempty"`
+	CertificateChainError    string   `json:"certificate_chain_error,omitempty"`
+	CertificateCoversSNI     *bool    `json:"certificate_covers_sni,omitempty"`
+	CertificateFingerprint   string   `json:"certificate_fingerprint,omitempty"`
+	LeafPublicKeyAlgorithm   string   `json:"leaf_public_key_algorithm,omitempty"`
+	LeafPublicKeyBits        int      `json:"leaf_public_key_bits,omitempty"`
+	LeafPublicKeyCurve       string   `json:"leaf_public_key_curve,omitempty"`
+	LeafSignatureAlgorithm   string   `json:"leaf_signature_algorithm,omitempty"`
+	ChainSignatureAlgorithms []string `json:"chain_signature_algorithms,omitempty"`
+	CertLifetimeDays         int      `json:"cert_lifetime_days,omitempty"`
+	SNI                      string   `json:"sni,omitempty"`
+	HTTPStatus               int      `json:"http_status,omitempty"`
+	HSTS                     string   `json:"hsts,omitempty"`
+	Location                 string   `json:"location,omitempty"`
+	Server                   string   `json:"server,omitempty"`
+	PoweredBy                string   `json:"powered_by,omitempty"`
+	Banner                   string   `json:"banner,omitempty"`
+	SSHKexAlgorithms         []string `json:"ssh_kex_algorithms,omitempty"`
+	SSHHostKeyAlgorithms     []string `json:"ssh_host_key_algorithms,omitempty"`
+	SSHEncryptionAlgorithms  []string `json:"ssh_encryption_algorithms,omitempty"`
+	SSHMACAlgorithms         []string `json:"ssh_mac_algorithms,omitempty"`
+	SSHPQCSupported          *bool    `json:"ssh_pqc_supported,omitempty"`
+	Error                    string   `json:"error,omitempty"`
+}
+
+// CryptoPrimitive records one observed cryptographic primitive on a transport
+// endpoint, certificate chain, SSH handshake, DNSSEC key, or DKIM key.
+type CryptoPrimitive struct {
+	Target         string `json:"target"`
+	Protocol       string `json:"protocol"`
+	Role           string `json:"role"` // kex, cipher, signature, public_key, host_key, mac, dnssec, dkim
+	Algorithm      string `json:"algorithm"`
+	KeyBits        int    `json:"key_bits,omitempty"`
+	Curve          string `json:"curve,omitempty"`
+	QuantumStatus  string `json:"quantum_status"`
+	ThreatCategory string `json:"threat_category"`
+	PolicyProfile  string `json:"policy_profile"`
+	AgilitySignal  string `json:"agility_signal,omitempty"`
+	Detail         string `json:"detail,omitempty"`
+}
+
+// Crypto is the structured cryptographic observation for a target.
+type Crypto struct {
+	Target        string               `json:"target"`
+	PolicyProfile string               `json:"policy_profile"`
+	Services      []ServiceObservation `json:"services,omitempty"`
+	Primitives    []CryptoPrimitive    `json:"primitives,omitempty"`
 }
 
 // ServiceObservation is the structured result of one declared service probe.

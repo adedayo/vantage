@@ -107,6 +107,8 @@ type Observation struct {
 	Email *observation.Email `json:"email,omitempty"`
 	// Addresses are direct-provider-address identity probes.
 	Addresses *observation.Addresses `json:"addresses,omitempty"`
+	// Crypto holds structured transport, certificate, SSH, and DNS cryptographic observations.
+	Crypto *observation.Crypto `json:"crypto,omitempty"`
 }
 
 // Record prefixes marking a line as describing the run rather than the domain.

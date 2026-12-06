@@ -93,6 +93,7 @@ func TCP(ctx context.Context, target Target, opts Options) observation.ServiceOb
 	defer cancel()
 	conn, err := opts.Dialer.DialContext(probeCtx, transportTCP, net.JoinHostPort(target.Host, fmt.Sprint(target.Port)))
 	if err == nil {
+		result.Evidence.Banner = readPassiveBanner(conn, probeCtx)
 		_ = conn.Close()
 		result.State = observation.ServiceResponding
 		result.Evidence.ResponseClass = "tcp_connected"
@@ -117,4 +118,26 @@ func boundedError(err error) string {
 		return message[:maxErrorLength]
 	}
 	return message
+}
+
+// readPassiveBanner reads up to 256 bytes of a server-initiated greeting
+// (such as SSH, SMTP, FTP, IMAP, or POP3) within a short non-fatal deadline.
+// It sends nothing to the peer; services that wait for client input simply
+// time out cleanly and return an empty banner.
+func readPassiveBanner(conn net.Conn, ctx context.Context) string {
+	const (
+		maxBannerBytes = 256
+		bannerWait     = 500 * time.Millisecond
+	)
+	deadline := time.Now().Add(bannerWait)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
+	_ = conn.SetReadDeadline(deadline)
+	buf := make([]byte, maxBannerBytes)
+	n, _ := conn.Read(buf)
+	if n <= 0 {
+		return ""
+	}
+	return printable(string(buf[:n]), maxBannerBytes)
 }

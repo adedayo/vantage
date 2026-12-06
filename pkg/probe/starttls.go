@@ -73,7 +73,11 @@ func StartTLS(ctx context.Context, target Target, opts StartTLSOptions) observat
 	}
 
 	reader := bufio.NewReader(conn)
-	if err := negotiateStartTLS(reader, conn, protocol); err != nil {
+	greeting, err := negotiateStartTLS(reader, conn, protocol)
+	if greeting != "" {
+		result.Evidence.Banner = printable(greeting, 256)
+	}
+	if err != nil {
 		result.Evidence.Error = boundedError(err)
 		result.Evidence.ResponseClass = "starttls_transition_failed"
 		return result
@@ -102,6 +106,7 @@ func StartTLS(ctx context.Context, target Target, opts StartTLSOptions) observat
 	result.Evidence.TLSVersion = tls.VersionName(state.Version)
 	result.Evidence.CipherSuite = tls.CipherSuiteName(state.CipherSuite)
 	result.Evidence.SNI = serverName
+	populateTLSCryptoEvidence(&result.Evidence, state)
 	if len(state.PeerCertificates) > 0 {
 		certificate := state.PeerCertificates[0]
 		result.Evidence.CertificateSubject = certificate.Subject.String()
@@ -111,40 +116,40 @@ func StartTLS(ctx context.Context, target Target, opts StartTLSOptions) observat
 	return result
 }
 
-func negotiateStartTLS(reader *bufio.Reader, conn net.Conn, protocol string) error {
+func negotiateStartTLS(reader *bufio.Reader, conn net.Conn, protocol string) (string, error) {
 	switch protocol {
 	case "smtp":
-		line, err := readProtocolLine(reader)
-		if err != nil || !strings.HasPrefix(line, "220") {
-			return fmt.Errorf("smtp greeting: %w", protocolError(err, line))
+		greeting, err := readProtocolLine(reader)
+		if err != nil || !strings.HasPrefix(greeting, "220") {
+			return greeting, fmt.Errorf("smtp greeting: %w", protocolError(err, greeting))
 		}
 		if _, err := fmt.Fprint(conn, "EHLO vantage.invalid\r\n"); err != nil {
-			return err
+			return greeting, err
 		}
 		if err := readSMTPResponse(reader, "250"); err != nil {
-			return err
+			return greeting, err
 		}
 		if _, err := fmt.Fprint(conn, "STARTTLS\r\n"); err != nil {
-			return err
+			return greeting, err
 		}
-		line, err = readProtocolLine(reader)
-		if err != nil || !strings.HasPrefix(line, "220") {
-			return fmt.Errorf("smtp starttls response: %w", protocolError(err, line))
-		}
-		return nil
-	case "imap":
 		line, err := readProtocolLine(reader)
-		if err != nil || !strings.HasPrefix(line, "*") {
-			return fmt.Errorf("imap greeting: %w", protocolError(err, line))
+		if err != nil || !strings.HasPrefix(line, "220") {
+			return greeting, fmt.Errorf("smtp starttls response: %w", protocolError(err, line))
+		}
+		return greeting, nil
+	case "imap":
+		greeting, err := readProtocolLine(reader)
+		if err != nil || !strings.HasPrefix(greeting, "*") {
+			return greeting, fmt.Errorf("imap greeting: %w", protocolError(err, greeting))
 		}
 		if _, err := fmt.Fprint(conn, "a001 CAPABILITY\r\n"); err != nil {
-			return err
+			return greeting, err
 		}
 		capabilities := ""
 		for {
-			line, err = readProtocolLine(reader)
+			line, err := readProtocolLine(reader)
 			if err != nil {
-				return err
+				return greeting, err
 			}
 			capabilities += " " + line
 			if strings.HasPrefix(line, "a001 ") {
@@ -152,31 +157,31 @@ func negotiateStartTLS(reader *bufio.Reader, conn net.Conn, protocol string) err
 			}
 		}
 		if !strings.Contains(strings.ToUpper(capabilities), " STARTTLS") {
-			return fmt.Errorf("imap server does not advertise STARTTLS")
+			return greeting, fmt.Errorf("imap server does not advertise STARTTLS")
 		}
 		if _, err := fmt.Fprint(conn, "a002 STARTTLS\r\n"); err != nil {
-			return err
+			return greeting, err
 		}
-		line, err = readProtocolLine(reader)
-		if err != nil || !strings.HasPrefix(line, "a002 OK") {
-			return fmt.Errorf("imap starttls response: %w", protocolError(err, line))
-		}
-		return nil
-	case "pop3":
 		line, err := readProtocolLine(reader)
-		if err != nil || !strings.HasPrefix(line, "+OK") {
-			return fmt.Errorf("pop3 greeting: %w", protocolError(err, line))
+		if err != nil || !strings.HasPrefix(line, "a002 OK") {
+			return greeting, fmt.Errorf("imap starttls response: %w", protocolError(err, line))
+		}
+		return greeting, nil
+	case "pop3":
+		greeting, err := readProtocolLine(reader)
+		if err != nil || !strings.HasPrefix(greeting, "+OK") {
+			return greeting, fmt.Errorf("pop3 greeting: %w", protocolError(err, greeting))
 		}
 		if _, err := fmt.Fprint(conn, "STLS\r\n"); err != nil {
-			return err
+			return greeting, err
 		}
-		line, err = readProtocolLine(reader)
+		line, err := readProtocolLine(reader)
 		if err != nil || !strings.HasPrefix(line, "+OK") {
-			return fmt.Errorf("pop3 starttls response: %w", protocolError(err, line))
+			return greeting, fmt.Errorf("pop3 starttls response: %w", protocolError(err, line))
 		}
-		return nil
+		return greeting, nil
 	default:
-		return fmt.Errorf("unsupported starttls protocol %q", protocol)
+		return "", fmt.Errorf("unsupported starttls protocol %q", protocol)
 	}
 }
 

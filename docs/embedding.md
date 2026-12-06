@@ -119,6 +119,14 @@ converts an unknown into a reassurance.
 If you must map to your own vocabulary, map unknown states to your most
 pessimistic value, not your most optimistic one.
 
+## Transport PQC probing and CBOM (`pkg/probe`, `pkg/pqc`)
+
+Embedding consumers can probe transport cryptography through `probe.ServiceProber`
+with `Profile.ProbeCrypto: true` (TLS/STARTTLS) or `observation.ServiceLayerSSH`
+(non-authenticating RFC 4253 `SSH_MSG_KEXINIT`), then classify observations and
+emit CycloneDX 1.6 CBOM documents with `pkg/pqc` and `analyse.ServiceCrypto`.
+Scope enforcement remains injected on `Profile.Allow` and `Profile.Dialer`.
+
 ### Errors carry codes, not just messages
 
 `result.Errors` holds `finding.CheckError` values with a stable `Code`

@@ -33,6 +33,38 @@ func TestTCPReportsRespondingEndpoint(t *testing.T) {
 	}
 }
 
+func TestTCPCapturesServerInitiatedBanner(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer listener.Close()
+
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = conn.Write([]byte("SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.1\r\n"))
+	}()
+
+	address, ok := listener.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("unexpected addr type %T", listener.Addr())
+	}
+	result := probe.TCP(context.Background(), probe.Target{
+		Host: "127.0.0.1", Port: uint16(address.Port), Service: "ssh", Protocol: "ssh",
+	}, probe.Options{Now: fixedTime})
+
+	if result.State != observation.ServiceResponding {
+		t.Fatalf("state = %q, want responding", result.State)
+	}
+	if result.Evidence.Banner != "SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.1" {
+		t.Fatalf("banner = %q, want SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.1", result.Evidence.Banner)
+	}
+}
+
 func TestTCPReportsRefusedEndpoint(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

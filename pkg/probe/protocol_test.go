@@ -35,6 +35,7 @@ func TestTLSReportsNegotiatedEvidence(t *testing.T) {
 func TestHTTPReportsMetadataWithoutBody(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Server", "bounded-test-server")
+		writer.Header().Set("X-Powered-By", "PHP/8.1.2")
 		writer.WriteHeader(http.StatusNoContent)
 		_, _ = writer.Write([]byte(strings.Repeat("not evidence", 10000)))
 	}))
@@ -48,6 +49,9 @@ func TestHTTPReportsMetadataWithoutBody(t *testing.T) {
 	}
 	if result.Evidence.Server != "bounded-test-server" {
 		t.Fatalf("server = %q, want bounded-test-server", result.Evidence.Server)
+	}
+	if result.Evidence.PoweredBy != "PHP/8.1.2" {
+		t.Fatalf("powered_by = %q, want PHP/8.1.2", result.Evidence.PoweredBy)
 	}
 }
 

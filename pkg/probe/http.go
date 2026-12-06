@@ -110,12 +110,14 @@ func HTTP(ctx context.Context, target Target, opts HTTPOptions) observation.Serv
 	result.Evidence.HSTS = printable(response.Header.Get("Strict-Transport-Security"), 256)
 	result.Evidence.Location = printable(response.Header.Get("Location"), 2048)
 	result.Evidence.Server = printable(response.Header.Get("Server"), 128)
+	result.Evidence.PoweredBy = printable(response.Header.Get("X-Powered-By"), 128)
 	if response.TLS != nil {
 		state := response.TLS
 		result.Evidence.Address = response.Request.URL.Host
 		result.Evidence.TLSVersion = tls.VersionName(state.Version)
 		result.Evidence.CipherSuite = tls.CipherSuiteName(state.CipherSuite)
 		result.Evidence.SNI = state.ServerName
+		populateTLSCryptoEvidence(&result.Evidence, *state)
 		if len(state.PeerCertificates) > 0 {
 			certificate := state.PeerCertificates[0]
 			result.Evidence.CertificateSubject = certificate.Subject.String()

@@ -28,6 +28,9 @@ type TLSOptions struct {
 	// validation during the handshake. Chain and hostname checks are then
 	// recorded separately as evidence.
 	IdentityOnly bool
+	// ProbeCrypto runs up to two bounded follow-up handshakes to definitively
+	// establish hybrid PQC KEX support and TLS 1.3 vs TLS 1.2 capability.
+	ProbeCrypto bool
 }
 
 // TLS performs one bounded TLS handshake and records only certificate summary
@@ -103,6 +106,7 @@ func TLS(ctx context.Context, target Target, opts TLSOptions) observation.Servic
 	result.Evidence.TLSVersion = tls.VersionName(state.Version)
 	result.Evidence.CipherSuite = tls.CipherSuiteName(state.CipherSuite)
 	result.Evidence.SNI = serverName
+	populateTLSCryptoEvidence(&result.Evidence, state)
 	if len(state.PeerCertificates) > 0 {
 		certificate := state.PeerCertificates[0]
 		result.Evidence.CertificateSubject = printable(certificate.Subject.String(), 256)
@@ -112,8 +116,11 @@ func TLS(ctx context.Context, target Target, opts TLSOptions) observation.Servic
 			identityEvidence(&result.Evidence, certificate, serverName, config.RootCAs, result.ObservedAt)
 		}
 	}
-	if opts.IdentityOnly {
+	if opts.IdentityOnly || opts.ProbeCrypto {
 		_ = tlsConn.Close()
+	}
+	if opts.ProbeCrypto {
+		probeTLSCapabilities(ctx, target, opts, config, &result.Evidence)
 	}
 	return result
 }

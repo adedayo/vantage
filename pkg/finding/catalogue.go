@@ -45,6 +45,7 @@ const (
 	TagPKI           = "pki"
 	TagReputation    = "reputation"
 	TagResilience    = "resilience"
+	TagPQC           = "pqc"
 )
 
 // catalogue holds every finding vantage can raise, keyed by ID.
@@ -1429,6 +1430,175 @@ var catalogue = index([]Entry{
 			"https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/01-Information_Gathering/01-Conduct_Search_Engine_Discovery_Reconnaissance_for_Information_Leakage",
 		},
 		Tags: []string{TagPKI},
+	},
+
+	// ----------------------------------------- POST-QUANTUM CRYPTOGRAPHY ---
+	{
+		ID:         "SURF-CRYPTO-001",
+		Check:      "crypto",
+		Title:      "TLS service does not negotiate post-quantum hybrid key exchange",
+		Severity:   SeverityHigh,
+		Confidence: ConfidenceHigh,
+		Description: "The TLS endpoint negotiated a classical key-exchange group and did not accept " +
+			"ML-KEM hybrid key exchange (such as X25519MLKEM768). Traffic recorded today is exposed " +
+			"to Harvest Now, Decrypt Later (HNDL) decryption once a cryptographically relevant quantum " +
+			"computer becomes available.",
+		Remediation: "Enable TLS 1.3 hybrid post-quantum key exchange (X25519MLKEM768 or " +
+			"SecP384r1MLKEM1024 for CNSA 2.0) on your TLS terminator, load balancer, or reverse proxy " +
+			"(OpenSSL 3.5+, BoringSSL, or Go 1.24+).",
+		References: []string{
+			"https://csrc.nist.gov/pubs/ir/8547/ipd",
+			"https://datatracker.ietf.org/doc/draft-ietf-tls-ecdhe-mlkem/",
+		},
+		Tags: []string{TagTransport, TagPQC},
+	},
+	{
+		ID:         "SURF-CRYPTO-002",
+		Check:      "crypto",
+		Title:      "TLS endpoint is restricted to TLS 1.2, blocking post-quantum key exchange",
+		Severity:   SeverityMedium,
+		Confidence: ConfidenceHigh,
+		Description: "The endpoint negotiated TLS 1.2 and did not negotiate TLS 1.3. Standardised " +
+			"ML-KEM hybrid key exchange is defined for TLS 1.3 only, so TLS 1.2-only endpoints " +
+			"cannot adopt post-quantum transport protection until upgraded.",
+		Remediation: "Enable TLS 1.3 with AEAD cipher suites and hybrid ML-KEM key exchange while " +
+			"retaining TLS 1.2 only where legacy client compatibility is explicitly required.",
+		References: []string{
+			"https://www.rfc-editor.org/rfc/rfc8446",
+			"https://csrc.nist.gov/pubs/ir/8547/ipd",
+		},
+		Tags: []string{TagTransport, TagPQC},
+	},
+	{
+		ID:         "SURF-CRYPTO-003",
+		Check:      "crypto",
+		Title:      "TLS service uses classically weak or broken protocol or cipher suite",
+		Severity:   SeverityHigh,
+		Confidence: ConfidenceHigh,
+		Description: "The endpoint negotiated an obsolete TLS protocol version, static RSA key " +
+			"transport, or a broken cipher suite (such as RC4, 3DES, or SHA-1 MAC). This is an " +
+			"immediate classical security weakness independent of quantum timelines.",
+		Remediation: "Disable TLS 1.0, TLS 1.1, static RSA key exchange, and legacy CBC/RC4/3DES " +
+			"ciphers. Require TLS 1.2+ with ECDHE AEAD ciphers and prefer TLS 1.3.",
+		References: []string{
+			"https://www.rfc-editor.org/rfc/rfc8996",
+			"https://csrc.nist.gov/pubs/sp/800/52/r2/final",
+		},
+		Tags: []string{TagTransport, TagPQC, TagPCIDSS},
+	},
+	{
+		ID:         "SURF-CRYPTO-004",
+		Check:      "crypto",
+		Title:      "TLS cipher suite does not meet strict post-quantum symmetric key width",
+		Severity:   SeverityLow,
+		Confidence: ConfidenceHigh,
+		Description: "Under the selected PQC policy profile, the negotiated symmetric cipher does not " +
+			"provide the required 256-bit key margin (for example AES-128 under CNSA 2.0).",
+		Remediation: "Prefer TLS_AES_256_GCM_SHA384 on TLS 1.3 endpoints when targeting CNSA 2.0 " +
+			"or high-assurance symmetric margins.",
+		References: []string{
+			"https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF",
+		},
+		Tags: []string{TagTransport, TagPQC},
+	},
+	{
+		ID:         "SURF-CRYPTO-005",
+		Check:      "crypto",
+		Title:      "TLS certificate chain relies on classical quantum-vulnerable public keys or signatures",
+		Severity:   SeverityInfo,
+		Confidence: ConfidenceHigh,
+		Description: "The presented X.509 certificate uses a classical asymmetric public key or " +
+			"signature algorithm (RSA, ECDSA, or Ed25519). While public WebPKI PQC certificates are " +
+			"still rolling out, recording this inventory item tracks future migration to ML-DSA or " +
+			"SLH-DSA certificates.",
+		Remediation: "Track the certificate in your CBOM, ensure automated ACME renewal is in place " +
+			"for crypto-agility, and migrate to PQC certificates as CA and client support matures.",
+		References: []string{
+			"https://csrc.nist.gov/pubs/fips/204/final",
+			"https://csrc.nist.gov/pubs/ir/8547/ipd",
+		},
+		Tags: []string{TagPKI, TagPQC},
+	},
+	{
+		ID:         "SURF-CRYPTO-006",
+		Check:      "crypto",
+		Title:      "TLS certificate uses classically weak key size or broken signature hash",
+		Severity:   SeverityHigh,
+		Confidence: ConfidenceHigh,
+		Description: "The presented certificate uses an undersized key (RSA below 2048 bits or ECDSA " +
+			"below 256 bits) or a broken signature hash (MD5 or SHA-1).",
+		Remediation: "Re-issue the certificate immediately with at least RSA-2048 or ECDSA P-256 " +
+			"and SHA-256 or stronger signatures.",
+		References: []string{
+			"https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final",
+		},
+		Tags: []string{TagPKI, TagPQC},
+	},
+	{
+		ID:         "SURF-CRYPTO-007",
+		Check:      "crypto",
+		Title:      "Long-lived TLS certificate weakens cryptographic agility",
+		Severity:   SeverityLow,
+		Confidence: ConfidenceHigh,
+		Description: "The certificate validity period exceeds 90 days. Long-lived certificates slow " +
+			"down cryptographic rotation and complicate migrating to hybrid or post-quantum " +
+			"certificates when needed.",
+		Remediation: "Adopt automated short-lived certificate issuance (90 days or fewer via ACME) " +
+			"and avoid hardcoding certificate pins in clients.",
+		References: []string{
+			"https://www.ncsc.gov.uk/guidance/pqc-migration-timelines",
+		},
+		Tags: []string{TagPKI, TagPQC, TagResilience},
+	},
+	{
+		ID:         "SURF-CRYPTO-008",
+		Check:      "crypto",
+		Title:      "SSH service does not offer post-quantum hybrid key exchange",
+		Severity:   SeverityHigh,
+		Confidence: ConfidenceHigh,
+		Description: "The SSH server KEXINIT advertisement does not include a post-quantum hybrid " +
+			"key exchange algorithm such as mlkem768x25519-sha256 or sntrup761x25519-sha512@openssh.com. " +
+			"Recorded SSH sessions are exposed to Harvest Now, Decrypt Later decryption.",
+		Remediation: "Upgrade OpenSSH to 9.9+ (or 9.0+ for sntrup761) and ensure KexAlgorithms " +
+			"includes mlkem768x25519-sha256 or sntrup761x25519-sha512@openssh.com.",
+		References: []string{
+			"https://www.openssh.com/pq.html",
+			"https://csrc.nist.gov/pubs/ir/8547/ipd",
+		},
+		Tags: []string{TagTransport, TagPQC},
+	},
+	{
+		ID:         "SURF-CRYPTO-009",
+		Check:      "crypto",
+		Title:      "SSH service advertises classically weak or broken key exchange or host key algorithms",
+		Severity:   SeverityHigh,
+		Confidence: ConfidenceHigh,
+		Description: "The SSH server advertises deprecated SHA-1 key exchange, 1024-bit Diffie-Hellman " +
+			"groups, ssh-dss, or SHA-1 ssh-rsa host key algorithms.",
+		Remediation: "Restrict KexAlgorithms, HostKeyAlgorithms, Ciphers, and MACs in sshd_config to " +
+			"modern AEAD ciphers, SHA-256/512 or hybrid PQC key exchange, and Ed25519/ECDSA/rsa-sha2 host keys.",
+		References: []string{
+			"https://www.rfc-editor.org/rfc/rfc9142",
+			"https://www.rfc-editor.org/rfc/rfc8332",
+		},
+		Tags: []string{TagTransport, TagPQC, TagCISControls},
+	},
+	{
+		ID:         "SURF-CRYPTO-010",
+		Check:      "crypto",
+		Title:      "DNSSEC or DKIM signing relies on quantum-vulnerable classical cryptography",
+		Severity:   SeverityInfo,
+		Confidence: ConfidenceHigh,
+		Description: "Published DNSSEC or DKIM public keys use classical RSA or elliptic-curve " +
+			"cryptography. Recording these keys in the cryptographic inventory prepares the estate " +
+			"for future PQC DNS and email authentication standards.",
+		Remediation: "Track DNSSEC and DKIM key algorithms in your CBOM, ensure automated key " +
+			"rollover is exercised, and adopt PQC DNSSEC/DKIM algorithms as IETF standards finalise.",
+		References: []string{
+			"https://csrc.nist.gov/pubs/ir/8547/ipd",
+			"https://www.rfc-editor.org/rfc/rfc8624",
+		},
+		Tags: []string{TagEmailAuth, TagPQC, TagNIST80081},
 	},
 })
 
