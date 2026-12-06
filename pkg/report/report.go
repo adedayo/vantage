@@ -26,6 +26,7 @@ const (
 	FormatCSV    Format = "csv"
 	FormatSARIF  Format = "sarif"
 	FormatCBOM   Format = "cbom"
+	FormatAgent  Format = "agent"
 )
 
 // Formats returns the supported formats in a stable order, for help text and
@@ -33,7 +34,7 @@ const (
 func Formats() []string {
 	return []string{
 		string(FormatText), string(FormatJSON), string(FormatNDJSON),
-		string(FormatCSV), string(FormatSARIF), string(FormatCBOM),
+		string(FormatCSV), string(FormatSARIF), string(FormatCBOM), string(FormatAgent),
 	}
 }
 
@@ -41,7 +42,7 @@ func Formats() []string {
 func ParseFormat(s string) (Format, error) {
 	f := Format(strings.ToLower(strings.TrimSpace(s)))
 	switch f {
-	case FormatText, FormatJSON, FormatNDJSON, FormatCSV, FormatSARIF, FormatCBOM:
+	case FormatText, FormatJSON, FormatNDJSON, FormatCSV, FormatSARIF, FormatCBOM, FormatAgent:
 		return f, nil
 	}
 	return "", fmt.Errorf("error: unknown format %q (want one of: %s)", s, strings.Join(Formats(), ", "))
@@ -100,6 +101,8 @@ func Render(w io.Writer, result *finding.Result, opts Options) error {
 		return renderSARIF(w, result)
 	case FormatCBOM:
 		return renderCBOM(w, result)
+	case FormatAgent:
+		return renderAgent(w, result)
 	}
 	return fmt.Errorf("error: unknown format %q", opts.Format)
 }

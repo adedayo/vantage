@@ -4,7 +4,7 @@
 `014-agentic-readiness`
 
 ## Status
-`Proposed`
+`Implemented` (stdio + loopback Streamable HTTP MCP server, `vantage capabilities`/`describe`, `vantage schema`, `-o agent` envelope, and `--allow-domains`/`--deny-domains`/`--scope-file`/`VANTAGE_SCOPE_FILE` autonomous scope guard).
 
 ## Summary
 Makes `vantage` a first-class tool for autonomous and semi-autonomous AI agents:

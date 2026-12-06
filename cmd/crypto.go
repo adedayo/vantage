@@ -51,6 +51,14 @@ certificate lifetime agility, or SSH KEXINIT advertisements. Supports CycloneDX
 			return withExitCode(ExitUsage, err)
 		}
 
+		scopePolicy, err := loadCLIScope()
+		if err != nil {
+			return err
+		}
+		if err := scopePolicy.Check(host); err != nil {
+			return withExitCode(ExitUsage, fmt.Errorf("error: %s: %w", finding.ErrCodeOutOfScope, err))
+		}
+
 		req := probe.Request{
 			Target: probe.Target{Host: host, Port: port, Protocol: "tls", Service: "tls"},
 			Layer:  observation.ServiceLayerTLS,

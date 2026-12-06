@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vantage | Standalone Attack Surface &amp; PQC Transport Auditor for CLI, AI Agents, and Tooling</title>
+  <meta name="description" content="See what an attacker sees. Vantage is a standalone open-source Go CLI, native MCP server, and embeddable library for DNS, email security, external attack surface, and Post-Quantum Cryptography (PQC) transport audits with CycloneDX 1.6 CBOM output.">
+  <link rel="icon" type="image/svg+xml" href="logo.svg">
+  <style>
+    :root {
+      --bg: #070d19;
+      --bg-elevated: #0d1629;
+      --bg-card: #111c33;
+      --bg-code: #060b16;
+      --border: #1e2d4a;
+      --border-strong: #2d436b;
+      --text: #e2e8f0;
+      --text-muted: #94a3b8;
+      --text-bright: #f8fafc;
+      --sky: #38bdf8;
+      --indigo: #6366f1;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #fb7185;
+      --radius: 14px;
+      --radius-sm: 8px;
+      --shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--font-sans);
+      background:
+        radial-gradient(920px 520px at 14% -8%, rgba(56, 189, 248, 0.2), transparent 65%),
+        radial-gradient(820px 520px at 86% 0%, rgba(99, 102, 241, 0.2), transparent 65%),
+        radial-gradient(700px 420px at 50% 25%, rgba(16, 185, 129, 0.08), transparent 65%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--sky); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .container {
+      width: 100%;
+      max-width: 1160px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(14px);
+      background: rgba(7, 13, 25, 0.85);
+      border-bottom: 1px solid rgba(30, 45, 74, 0.85);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 68px;
+      gap: 20px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 1.18rem;
+      color: var(--text-bright);
+      letter-spacing: -0.02em;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand img { width: 32px; height: 32px; }
+    .brand span {
+      background: linear-gradient(90deg, #38bdf8, #818cf8, #34d399);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 0.93rem;
+      font-weight: 500;
+    }
+    .nav-links a { color: var(--text-muted); transition: color 0.15s; }
+    .nav-links a:hover { color: var(--text-bright); text-decoration: none; }
+    .nav-cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #0284c7, #4f46e5);
+      color: #fff !important;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+    .nav-cta:hover { opacity: 0.92; }
+
+    .hero {
+      padding: 84px 0 60px;
+      text-align: center;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(56, 189, 248, 0.1);
+      color: #7dd3fc;
+      font-size: 0.84rem;
+      font-weight: 600;
+      margin-bottom: 24px;
+    }
+    .pill-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 12px var(--emerald);
+    }
+    h1 {
+      font-size: clamp(2.3rem, 5vw, 3.65rem);
+      font-weight: 800;
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+      color: var(--text-bright);
+      max-width: 900px;
+      margin: 0 auto 20px;
+    }
+    .gradient-text {
+      background: linear-gradient(90deg, #38bdf8 0%, #818cf8 50%, #34d399 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero-sub {
+      max-width: 760px;
+      margin: 0 auto 32px;
+      color: var(--text-muted);
+      font-size: 1.08rem;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+      margin-bottom: 44px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 22px;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.96rem;
+      border: 1px solid transparent;
+      transition: transform 0.12s ease, border-color 0.15s ease;
+    }
+    .btn:hover { text-decoration: none; transform: translateY(-1px); }
+    .btn-primary {
+      background: linear-gradient(135deg, #0284c7, #4f46e5);
+      color: #fff;
+      box-shadow: 0 10px 28px rgba(79, 70, 229, 0.35);
+    }
+    .btn-secondary {
+      background: var(--bg-card);
+      border-color: var(--border-strong);
+      color: var(--text-bright);
+    }
+    .btn-secondary:hover { border-color: var(--sky); }
+
+    .hero-stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      text-align: left;
+    }
+    .stat {
+      background: rgba(17, 28, 51, 0.8);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+    }
+    .stat strong {
+      display: block;
+      color: var(--text-bright);
+      font-size: 1.02rem;
+      margin-bottom: 4px;
+    }
+    .stat span {
+      color: var(--text-muted);
+      font-size: 0.87rem;
+    }
+
+    section { padding: 72px 0; }
+    .section-alt {
+      background: rgba(13, 22, 41, 0.72);
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    .section-label {
+      display: inline-block;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--sky);
+      margin-bottom: 10px;
+    }
+    h2 {
+      font-size: clamp(1.7rem, 3.2vw, 2.35rem);
+      color: var(--text-bright);
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+      margin-bottom: 14px;
+    }
+    .section-lead {
+      max-width: 760px;
+      color: var(--text-muted);
+      font-size: 1.02rem;
+      margin-bottom: 34px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+      align-items: start;
+    }
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+    }
+    .card-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      font-weight: 700;
+      background: rgba(56, 189, 248, 0.14);
+      color: #7dd3fc;
+      margin-bottom: 14px;
+    }
+    .card-icon.green {
+      background: rgba(16, 185, 129, 0.14);
+      color: #6ee7b7;
+    }
+    .card-icon.indigo {
+      background: rgba(99, 102, 241, 0.18);
+      color: #c7d2fe;
+    }
+    .card h3 {
+      color: var(--text-bright);
+      font-size: 1.1rem;
+      margin-bottom: 10px;
+    }
+    .card p {
+      color: var(--text-muted);
+      font-size: 0.93rem;
+      margin-bottom: 12px;
+    }
+    .card ul {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .card li {
+      position: relative;
+      padding-left: 16px;
+      color: var(--text-muted);
+      font-size: 0.89rem;
+    }
+    .card li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 9px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--emerald);
+    }
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.86em;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(45, 67, 107, 0.6);
+      padding: 1px 6px;
+      border-radius: 5px;
+      color: #93c5fd;
+    }
+
+    .code-box {
+      position: relative;
+      background: var(--bg-code);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      overflow-x: auto;
+      box-shadow: var(--shadow);
+    }
+    .code-box pre {
+      font-family: var(--font-mono);
+      font-size: 0.86rem;
+      line-height: 1.65;
+      color: #e2e8f0;
+      padding-right: 68px;
+      white-space: pre;
+    }
+    .copy-btn {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      background: rgba(17, 28, 51, 0.92);
+      border: 1px solid var(--border-strong);
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { border-color: var(--sky); color: var(--text-bright); }
+    .copy-btn.copied { border-color: var(--emerald); color: var(--emerald); }
+
+    .tool-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 18px;
+    }
+    .tool-item {
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px 16px;
+    }
+    .tool-item code {
+      display: inline-block;
+      color: #34d399;
+      margin-bottom: 6px;
+      border: none;
+      background: transparent;
+      padding: 0;
+    }
+    .tool-item p { font-size: 0.87rem; color: var(--text-muted); }
+
+    .states {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .state-pill {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+    .state-tag {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 6px;
+      margin-bottom: 10px;
+    }
+    .state-ok { background: rgba(16, 185, 129, 0.14); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
+    .state-nf { background: rgba(251, 113, 133, 0.14); color: #fb7185; border: 1px solid rgba(251, 113, 133, 0.35); }
+    .state-nc { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.35); }
+    .state-cf { background: rgba(245, 158, 11, 0.14); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+    .state-pill p { font-size: 0.87rem; color: var(--text-muted); }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--bg-card);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { padding: 14px 16px; text-align: left; border-bottom: 1px solid var(--border); }
+    th {
+      background: rgba(7, 13, 25, 0.8);
+      color: var(--text-bright);
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    tr:last-child td { border-bottom: none; }
+    td { color: var(--text-muted); }
+    td:first-child { color: var(--text-bright); font-weight: 600; }
+    .badge {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 600;
+    }
+    .badge-yes { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+    .badge-opt { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .tab-btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 9px 16px;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: rgba(56, 189, 248, 0.6);
+      color: var(--text-bright);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 38px 0;
+      color: var(--text-muted);
+      font-size: 0.88rem;
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 20px; }
+
+    @media (max-width: 920px) {
+      .grid-3, .grid-2, .hero-stats, .tool-grid, .states { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="container nav">
+    <a href="#" class="brand">
+      <img src="logo.svg" alt="Vantage logo">
+      <span>Vantage</span>
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#capabilities">Capabilities</a>
+      <a href="#pqc">PQC Audit</a>
+      <a href="#mcp">AI Agent &amp; MCP</a>
+      <a href="#surfaces">Tooling &amp; Embed</a>
+      <a href="#quickstart">Quick Start</a>
+      <a class="nav-cta" href="https://github.com/adedayo/vantage">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="container">
+      <div class="pill">
+        <span class="pill-dot"></span>
+        Standalone Go Binary · AI-Drivable CLI · Native MCP Server · CycloneDX 1.6 CBOM
+      </div>
+      <h1>See what an attacker sees, <span class="gradient-text">built for humans, pipelines, and AI agents</span></h1>
+      <p class="hero-sub">
+        Vantage audits external DNS, email authentication, certificate exposure, subdomain takeovers, and Post-Quantum Cryptography (PQC) transport readiness from a single pure-Go binary. Run it directly from the command line, drive it natively from AI agents over MCP, or wire it into your own security tooling.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#quickstart">Get Started</a>
+        <a class="btn btn-secondary" href="#mcp">Connect AI Agents (MCP)</a>
+        <a class="btn btn-secondary" href="https://github.com/adedayo/vantage/releases/latest">Latest Releases</a>
+      </div>
+
+      <div class="hero-stats">
+        <div class="stat">
+          <strong>Zero External Runtime</strong>
+          <span>Single pure-Go static binary for macOS, Linux &amp; Windows</span>
+        </div>
+        <div class="stat">
+          <strong>Native Go ML-KEM PQC</strong>
+          <span>Audits TLS 1.3 hybrid KEX &amp; SSH KEXINIT without OpenSSL</span>
+        </div>
+        <div class="stat">
+          <strong>AI-First Contracts</strong>
+          <span>Built-in MCP server, <code>-o agent</code>, JSON Schema &amp; fail-closed scope</span>
+        </div>
+        <div class="stat">
+          <strong>Honest Coverage</strong>
+          <span>Four-state outcomes separate absent controls from failed checks</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="capabilities" class="section-alt">
+    <div class="container">
+      <span class="section-label">Core Assessment Engine</span>
+      <h2>One standalone CLI across DNS, email, attack surface, and transport crypto</h2>
+      <p class="section-lead">
+        Every check is non-destructive, deterministic, and backed by a version-controlled finding catalogue citing the governing RFC, NIST, or NCSC standard. Outputs are byte-stable and ready for scripts, SIEM pipelines, or autonomous agents.
+      </p>
+
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-icon">DNS + MAIL</div>
+          <h3>Email &amp; Delegation Posture</h3>
+          <p>Assess spoofing controls and DNS trust chains without credentials or zone transfers.</p>
+          <ul>
+            <li>Recursive SPF ten-lookup evaluation, void lookups &amp; cycle checks</li>
+            <li>DMARC organisational-domain fallback &amp; external destination verification</li>
+            <li>DKIM key parsing &amp; size validation, BIMI, TLS-RPT &amp; MTA-STS policy fetch</li>
+            <li>DNSSEC DS-to-DNSKEY chain validation, algorithm strength &amp; NSEC/NSEC3</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <div class="card-icon indigo">SURFACE</div>
+          <h3>External Attack Surface</h3>
+          <p>Spot forgotten hostnames, cloud provider drift, and dangling aliases before adversaries do.</p>
+          <ul>
+            <li>Multi-source external hostname discovery (<code>--discover</code>) with history</li>
+            <li>Subdomain takeover fingerprints with bounded HTTP corroboration</li>
+            <li>Dangling cloud-address TLS identity verification (<code>--probe-addresses</code>)</li>
+            <li>Wildcard detection, CAA tree climbing, provider &amp; jurisdiction attribution</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <div class="card-icon green">PQC + CBOM</div>
+          <h3>Transport PQC &amp; CycloneDX 1.6</h3>
+          <p>Separate Harvest Now, Decrypt Later (HNDL) key-exchange exposure from classical breaks and signature timelines.</p>
+          <ul>
+            <li>TLS &amp; STARTTLS probing for <code>X25519MLKEM768</code> and <code>SecP384r1MLKEM1024</code></li>
+            <li>Non-authenticating RFC 4253 SSH <code>KEXINIT</code> probing (<code>mlkem768x25519-sha256</code>)</li>
+            <li>Selectable policies: <code>nist-ir-8547</code>, <code>cnsa-2.0</code>, and <code>ncsc-uk</code></li>
+            <li>Native CycloneDX 1.6 CBOM (<code>-o cbom</code>) &amp; SARIF 2.1.0 (<code>-o sarif</code>)</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="pqc">
+    <div class="container">
+      <span class="section-label">Post-Quantum Cryptography Audit</span>
+      <h2>Measure wire-level PQC readiness in seconds</h2>
+      <p class="section-lead">
+        <code>vantage crypto</code> performs bounded, non-authenticating handshakes using Go's native standard library ML-KEM support. Export CycloneDX 1.6 CBOMs directly into Trawl, your SIEM, or your compliance pipeline.
+      </p>
+
+      <div class="grid-2">
+        <div class="code-box">
+          <button class="copy-btn" data-copy="pqc-cli">Copy</button>
+          <pre id="pqc-cli"># Audit TLS hybrid ML-KEM key exchange and certificate agility
+vantage crypto cloudflare.com
+
+# Evaluate against CNSA 2.0 and export CycloneDX 1.6 CBOM
+vantage crypto example.com:443 --policy cnsa-2.0 -o cbom &gt; transport.cbom.json
+
+# Inspect SSH KEXINIT without authenticating (mlkem768x25519-sha256)
+vantage crypto github.com --ssh -o agent
+
+# Audit STARTTLS on mail servers
+vantage crypto mail.example.com --starttls smtp --port 25
+
+# Look up reviewed RFC/NIST remediation offline
+vantage explain SURF-CRYPTO-001</pre>
+        </div>
+
+        <div class="code-box">
+          <button class="copy-btn" data-copy="pqc-out">Copy</button>
+          <pre id="pqc-out">$ vantage crypto github.com
+github.com:443  -- 1 high, 1 info
+
+HIGH  SURF-CRYPTO-001  TLS service does not negotiate post-quantum
+                       hybrid key exchange
+      github.com:443 negotiated X25519 without post-quantum hybrid
+      key exchange.
+      Fix: Enable TLS 1.3 hybrid ML-KEM (X25519MLKEM768 or
+      SecP384r1MLKEM1024 for CNSA 2.0) on your TLS terminator.
+
+$ vantage crypto github.com --ssh -o cbom
+  -&gt; component: mlkem768x25519-sha256 (pqc_hybrid, NIST level 3)
+  -&gt; component: ssh-ed25519           (quantum_vulnerable_sig)
+  -&gt; component: ssh-rsa               (classically_broken)</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="mcp" class="section-alt">
+    <div class="container">
+      <span class="section-label">AI-Drivable Interface &amp; MCP Server</span>
+      <h2>Drive Vantage from AI coding agents or your own harness</h2>
+      <p class="section-lead">
+        Whether you connect GitHub Copilot, Claude Code, Cursor, or your own automation orchestrator, Vantage ships with a built-in Model Context Protocol (MCP) server (stdio and loopback Streamable HTTP), self-describing capabilities, JSON Schemas, compact <code>-o agent</code> envelopes, and fail-closed scope guardrails.
+      </p>
+
+      <div class="grid-2">
+        <div>
+          <h3 style="color: var(--text-bright); margin-bottom: 10px;">Native MCP Tools, Resources &amp; Prompts</h3>
+          <p style="color: var(--text-muted); margin-bottom: 14px;">
+            Run <code>vantage mcp serve</code> over stdio or <code>--http 127.0.0.1:8787</code> for Streamable HTTP. Out-of-scope targets are refused with an explicit <code>OUT_OF_SCOPE</code> error rather than silently skipped.
+          </p>
+          <div class="tool-grid">
+            <div class="tool-item">
+              <code>vantage_audit_domain</code>
+              <p>Full external DNS, email, and attack-surface audit with profile selection, <code>noNetwork</code>, and compact <code>summary</code> mode.</p>
+            </div>
+            <div class="tool-item">
+              <code>vantage_crypto_audit</code>
+              <p>Bounded TLS, STARTTLS, or SSH KEXINIT PQC readiness audit with optional CycloneDX 1.6 CBOM payload.</p>
+            </div>
+            <div class="tool-item">
+              <code>vantage_check_email_security</code>
+              <p>Focused SPF, DKIM, DMARC, MTA-STS, TLS-RPT, BIMI, and MX spoofing risk assessment.</p>
+            </div>
+            <div class="tool-item">
+              <code>vantage_check_attack_surface</code>
+              <p>Delegation hygiene, DNSSEC, CAA, wildcard, subdomain takeover, and provider attribution.</p>
+            </div>
+            <div class="tool-item">
+              <code>vantage_explain_finding</code>
+              <p>Offline lookup of any <code>SURF-*</code> identifier so agents cite reviewed RFC/NIST remediation instead of guessing.</p>
+            </div>
+            <div class="tool-item">
+              <code>vantage_lookup_record</code>
+              <p>Targeted single-check follow-up plus read-only MCP resources (<code>vantage://capabilities</code>, <code>vantage://catalogue</code>, <code>vantage://schema/*</code>).</p>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h3 style="color: var(--text-bright); margin-bottom: 10px;">Connect Any MCP Client or Custom Harness</h3>
+          <div class="code-box">
+            <button class="copy-btn" data-copy="mcp-json">Copy</button>
+            <pre id="mcp-json">{
+  "mcpServers": {
+    "vantage": {
+      "command": "vantage",
+      "args": [
+        "mcp", "serve",
+        "--allow-domains", "example.com"
+      ]
+    }
+  }
+}</pre>
+          </div>
+
+          <div class="code-box" style="margin-top: 16px;">
+            <button class="copy-btn" data-copy="agent-cli">Copy</button>
+            <pre id="agent-cli"># Self-describing capability manifest (JSON or Markdown)
+vantage capabilities
+vantage describe --format markdown
+
+# Offline draft 2020-12 JSON Schemas for automated validation
+vantage schema result
+vantage schema cbom
+
+# Compact AI-agent JSON envelope with coverage &amp; next_steps
+vantage audit example.com -o agent --allow-domains example.com
+
+# Loopback Streamable HTTP MCP for custom orchestrators
+vantage mcp serve --http 127.0.0.1:8787 --scope-file ./scope.txt</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="container">
+      <span class="section-label">Honest Reporting</span>
+      <h2>Four-state coverage so "we did not look" never looks like "it is fine"</h2>
+      <p class="section-lead">
+        Both CLI structured output and MCP responses carry explicit four-state check outcomes alongside deterministic exit codes (<code>0</code> clean, <code>1</code> runtime error, <code>2</code> usage/scope error, <code>3</code> findings threshold met, <code>4</code> partial result).
+      </p>
+      <div class="states">
+        <div class="state-pill">
+          <span class="state-tag state-ok">ok</span>
+          <p>The check completed and observed the expected record, handshake, or control.</p>
+        </div>
+        <div class="state-pill">
+          <span class="state-tag state-nf">not_found</span>
+          <p>The check completed and confirmed the record or service is definitively absent.</p>
+        </div>
+        <div class="state-pill">
+          <span class="state-tag state-nc">not_checked</span>
+          <p>Excluded by profile, <code>--no-network</code>, or missing input. Never counts as passing.</p>
+        </div>
+        <div class="state-pill">
+          <span class="state-tag state-cf">check_failed</span>
+          <p>A resolver, timeout, or transport failure prevented a conclusion. Emits a retryable error code.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="surfaces" class="section-alt">
+    <div class="container">
+      <span class="section-label">Standalone or Embedded</span>
+      <h2>Use Vantage directly or compose it inside your own tooling</h2>
+      <p class="section-lead">
+        Vantage is completely standalone for operators and CI pipelines, while exposing clean Go packages and CycloneDX/SARIF/JSON contracts for custom platforms such as <a href="https://adedayo.github.io/trawl/">Trawl</a> and <a href="https://adedayo.github.io/checkmate/">CheckMate</a>.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Capability</th>
+              <th>Standalone CLI</th>
+              <th>MCP Server (<code>vantage mcp serve</code>)</th>
+              <th>Custom Tooling / CI</th>
+              <th>Go Library (<code>pkg/audit</code>, <code>pkg/probe</code>)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Best For</td>
+              <td>Engineers, security audits, ad-hoc checks</td>
+              <td>AI agents (Copilot, Claude Code, Cursor)</td>
+              <td>CI gates, SIEM, custom orchestrators</td>
+              <td>Embedding inside Go security platforms</td>
+            </tr>
+            <tr>
+              <td>DNS, Email &amp; Attack Surface</td>
+              <td><span class="badge badge-yes">vantage audit</span></td>
+              <td><span class="badge badge-yes">vantage_audit_domain</span></td>
+              <td><span class="badge badge-yes">-o json / ndjson / sarif</span></td>
+              <td><span class="badge badge-yes">audit.NewAssessor</span></td>
+            </tr>
+            <tr>
+              <td>TLS / STARTTLS / SSH PQC Audit</td>
+              <td><span class="badge badge-yes">vantage crypto</span></td>
+              <td><span class="badge badge-yes">vantage_crypto_audit</span></td>
+              <td><span class="badge badge-yes">-o cbom (CycloneDX 1.6)</span></td>
+              <td><span class="badge badge-yes">probe.ServiceProber + pkg/pqc</span></td>
+            </tr>
+            <tr>
+              <td>Machine Discovery &amp; Schemas</td>
+              <td><span class="badge badge-yes">capabilities &amp; schema</span></td>
+              <td><span class="badge badge-yes">vantage:// resources</span></td>
+              <td><span class="badge badge-yes">-o agent + exit codes</span></td>
+              <td><span class="badge badge-opt">pkg/mcp.Schemas()</span></td>
+            </tr>
+            <tr>
+              <td>Fail-Closed Scope Boundaries</td>
+              <td><span class="badge badge-yes">--allow-domains / file</span></td>
+              <td><span class="badge badge-yes">OUT_OF_SCOPE refusal</span></td>
+              <td><span class="badge badge-yes">VANTAGE_SCOPE_FILE</span></td>
+              <td><span class="badge badge-yes">Injected transport guard</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="quickstart">
+    <div class="container">
+      <span class="section-label">Quick Start</span>
+      <h2>Install and run in under a minute</h2>
+      <p class="section-lead">
+        Zero accounts, zero telemetry, BSD 3-Clause licensed. Pick your platform below.
+      </p>
+
+      <div class="tabs" role="tablist" aria-label="Install methods">
+        <button class="tab-btn active" data-tab="tab-brew" role="tab" aria-selected="true">Homebrew</button>
+        <button class="tab-btn" data-tab="tab-docker" role="tab" aria-selected="false">Docker</button>
+        <button class="tab-btn" data-tab="tab-win" role="tab" aria-selected="false">Windows (Winget)</button>
+        <button class="tab-btn" data-tab="tab-go" role="tab" aria-selected="false">Go Install</button>
+        <button class="tab-btn" data-tab="tab-mcp" role="tab" aria-selected="false">AI Agent MCP</button>
+      </div>
+
+      <div id="tab-brew" class="tab-panel active">
+        <div class="code-box">
+          <button class="copy-btn" data-copy="qs-brew">Copy</button>
+          <pre id="qs-brew"># Install on macOS or Linux via Homebrew
+brew install adedayo/tap/vantage
+
+# Audit a domain's DNS, email, and delegation posture
+vantage audit example.com
+
+# Audit transport Post-Quantum Cryptography (TLS / SSH) &amp; emit CycloneDX 1.6 CBOM
+vantage crypto example.com:443 -o cbom &gt; cbom.json
+
+# AI-agent summary envelope with strict scope enforcement
+vantage audit example.com -o agent --allow-domains example.com</pre>
+        </div>
+      </div>
+
+      <div id="tab-docker" class="tab-panel">
+        <div class="code-box">
+          <button class="copy-btn" data-copy="qs-docker">Copy</button>
+          <pre id="qs-docker"># Run distroless container (linux/amd64 and linux/arm64)
+docker run --rm ghcr.io/adedayo/vantage:latest audit example.com
+
+# Export CycloneDX 1.6 PQC CBOM
+docker run --rm ghcr.io/adedayo/vantage:latest crypto example.com -o cbom
+
+# Run MCP server over stdio inside Docker
+docker run --rm -i ghcr.io/adedayo/vantage:latest mcp serve --allow-domains example.com</pre>
+        </div>
+      </div>
+
+      <div id="tab-win" class="tab-panel">
+        <div class="code-box">
+          <button class="copy-btn" data-copy="qs-win">Copy</button>
+          <pre id="qs-win"># Install via Windows Package Manager
+winget install adedayo.vantage
+
+# Run full domain audit and PQC check
+vantage audit example.com -o agent
+vantage crypto example.com --policy nist-ir-8547 -o cbom</pre>
+        </div>
+      </div>
+
+      <div id="tab-go" class="tab-panel">
+        <div class="code-box">
+          <button class="copy-btn" data-copy="qs-go">Copy</button>
+          <pre id="qs-go"># Install directly from source (requires Go 1.26+)
+go install github.com/adedayo/vantage@latest
+
+# Inspect CLI capabilities and schemas offline
+vantage capabilities
+vantage schema result</pre>
+        </div>
+      </div>
+
+      <div id="tab-mcp" class="tab-panel">
+        <div class="code-box">
+          <button class="copy-btn" data-copy="qs-mcp">Copy</button>
+          <pre id="qs-mcp"># Stdio MCP server for Copilot, Claude Code, Cursor, or custom harnesses
+vantage mcp serve --allow-domains example.com
+
+# Opt-in loopback Streamable HTTP MCP endpoint
+vantage mcp serve --http 127.0.0.1:8787 --scope-file ./scope.txt
+
+# Generate Markdown capability guide for AGENTS.md or system prompts
+vantage describe --format markdown</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="container footer-inner">
+    <div>Vantage · BSD 3-Clause Open Source · Standalone CLI, MCP Server &amp; Go Library</div>
+    <div class="footer-links">
+      <a href="https://github.com/adedayo/vantage">GitHub</a>
+      <a href="https://github.com/adedayo/vantage/releases">Releases</a>
+      <a href="https://github.com/adedayo/vantage/blob/main/docs/embedding.md">Embedding Guide</a>
+      <a href="https://adedayo.github.io/checkmate/">CheckMate</a>
+      <a href="https://adedayo.github.io/trawl/">Trawl</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+  document.querySelectorAll('.tab-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('.tab-btn').forEach(function (b) {
+        b.classList.remove('active');
+        b.setAttribute('aria-selected', 'false');
+      });
+      document.querySelectorAll('.tab-panel').forEach(function (p) {
+        p.classList.remove('active');
+      });
+      btn.classList.add('active');
+      btn.setAttribute('aria-selected', 'true');
+      var target = document.getElementById(btn.getAttribute('data-tab'));
+      if (target) target.classList.add('active');
+    });
+  });
+
+  document.querySelectorAll('.copy-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var id = btn.getAttribute('data-copy');
+      var el = document.getElementById(id);
+      if (!el || !navigator.clipboard) return;
+      navigator.clipboard.writeText(el.textContent).then(function () {
+        btn.textContent = 'Copied';
+        btn.classList.add('copied');
+        setTimeout(function () {
+          btn.textContent = 'Copy';
+          btn.classList.remove('copied');
+        }, 1600);
+      });
+    });
+  });
+</script>
+</body>
+</html>

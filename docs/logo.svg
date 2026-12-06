@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <linearGradient id="vantage-grad" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="55%" stop-color="#6366f1" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="#0b1120" stroke="url(#vantage-grad)" stroke-width="2.5" />
+  <circle cx="32" cy="32" r="20" stroke="#38bdf8" stroke-opacity="0.28" stroke-width="1.5" stroke-dasharray="3 3" />
+  <circle cx="32" cy="32" r="12" stroke="#10b981" stroke-opacity="0.45" stroke-width="1.5" />
+  <path d="M18 22L32 46L46 22" stroke="url(#vantage-grad)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="32" cy="24" r="3.5" fill="#10b981" />
+</svg>

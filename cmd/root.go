@@ -40,6 +40,7 @@ import (
 	"github.com/spf13/viper"
 
 	vantage "github.com/adedayo/vantage/pkg"
+	"github.com/adedayo/vantage/pkg/scope"
 )
 
 var (
@@ -52,6 +53,10 @@ var (
 	totalTimeout time.Duration
 	// queryRate holds the value of the --query-rate flag.
 	queryRate int
+	// Autonomous scope guard flags shared across CLI and MCP commands.
+	allowDomains []string
+	denyDomains  []string
+	scopeFile    string
 )
 
 // rootCmd represents the base command when called without any subcommands
@@ -110,8 +115,22 @@ func init() {
 	rootCmd.PersistentFlags().IntVar(&queryRate, "query-rate", vantage.DefaultQueryRate,
 		"Maximum DNS queries per second per resolver. Keeps concurrent audits from "+
 			"tripping rate limiting, which would turn into spurious findings. 0 disables the limit.")
+	rootCmd.PersistentFlags().StringSliceVar(&allowDomains, "allow-domains", nil,
+		"Restrict assessments to these domains and their subdomains (fail-closed).")
+	rootCmd.PersistentFlags().StringSliceVar(&denyDomains, "deny-domains", nil,
+		"Explicitly refuse assessments for these domains and their subdomains.")
+	rootCmd.PersistentFlags().StringVar(&scopeFile, "scope-file", "",
+		"Path to a newline-delimited authorised scope file (defaults to VANTAGE_SCOPE_FILE if set).")
 
 	registerOutputFlags(rootCmd)
+}
+
+func loadCLIScope() (scope.Policy, error) {
+	p, err := scope.Load(allowDomains, denyDomains, scopeFile)
+	if err != nil {
+		return scope.Policy{}, withExitCode(ExitUsage, fmt.Errorf("error: %w", err))
+	}
+	return p, nil
 }
 
 // dnsClient is the resolver every command queries through. It is built once,

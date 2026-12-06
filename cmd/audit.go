@@ -15,6 +15,7 @@ import (
 	"github.com/adedayo/vantage/pkg/audit"
 	"github.com/adedayo/vantage/pkg/ct"
 	"github.com/adedayo/vantage/pkg/discovery"
+	"github.com/adedayo/vantage/pkg/finding"
 )
 
 var (
@@ -142,6 +143,16 @@ having authority to assess every domain and host you target.`,
 		targets, err := collectTargets(args)
 		if err != nil {
 			return err
+		}
+
+		scopePolicy, err := loadCLIScope()
+		if err != nil {
+			return err
+		}
+		for _, target := range targets {
+			if err := scopePolicy.Check(target); err != nil {
+				return withExitCode(ExitUsage, fmt.Errorf("error: %s: %w", finding.ErrCodeOutOfScope, err))
+			}
 		}
 
 		hosts, err := collectHosts()

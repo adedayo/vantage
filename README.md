@@ -2,6 +2,7 @@
 [![golangci-lint](https://github.com/adedayo/vantage/actions/workflows/golangci-lint.yml/badge.svg)](https://github.com/adedayo/vantage/actions/workflows/golangci-lint.yml)
 [![build](https://github.com/adedayo/vantage/actions/workflows/build.yml/badge.svg)](https://github.com/adedayo/vantage/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/tag/adedayo/vantage?label=release)](https://github.com/adedayo/vantage/releases)
+[![Website](https://img.shields.io/badge/docs-GitHub%20Pages-0ea5e9.svg)](https://adedayo.github.io/vantage/)
 
 # Vantage
 
@@ -164,7 +165,9 @@ Use `@v1.1.0` in place of `@latest` to pin a version.
 | `dnsbl <domain> -b <zone>` | DNS blocklist reputation check |
 | `public-suffix <domain>` | Public Suffix List validation |
 | `crypto <host[:port]>` | Transport PQC audit for TLS, STARTTLS, and SSH KEXINIT (supports `--policy`, `--ssh`, `--starttls`, `-o cbom`) |
-| `capabilities` | Machine-readable JSON capability manifest for AI coding agents and automation (alias: `describe`) |
+| `mcp serve` | Standalone Model Context Protocol (MCP) server over stdio or loopback `--http` for AI agents and orchestrators |
+| `capabilities` | Machine-readable JSON or Markdown (`--format markdown`) capability manifest for AI agents (alias: `describe`) |
+| `schema [name]` | Offline JSON Schema (draft 2020-12) for `result`, `finding`, `cbom`, and `manifest` |
 | `catalogue` | List every finding vantage can report |
 | `explain <finding-id>` | Explain a finding and how to fix it |
 | `version` | Version, commit, build date and platform (also `--version`) |
@@ -228,6 +231,7 @@ vantage explain SURF-SPF-004
 | `-o csv` | Flattened findings |
 | `-o sarif` | SARIF 2.1.0 for GitHub code scanning and similar |
 | `-o cbom` | CycloneDX 1.6 Cryptographic Bill of Materials (CBOM) JSON |
+| `-o agent` | Compact AI-agent JSON envelope with four-state coverage and `next_steps` |
 
 | Flag | Purpose |
 |---|---|
@@ -282,9 +286,33 @@ vantage crypto mail.example.com --starttls smtp --port 25
 - **SSH**: reads the RFC 4253 banner and `SSH_MSG_KEXINIT` packet without
   authenticating to detect hybrid PQC key exchange (`mlkem768x25519-sha256`,
   `sntrup761x25519-sha512@openssh.com`) and deprecated SHA-1/DSA algorithms.
-- **Agentic discovery**: run `vantage capabilities` (or `vantage describe`) for
-  a self-describing JSON manifest of commands, flags, PQC policy profiles,
-  formats, and exit codes.
+- **Agentic discovery**: run `vantage capabilities` (or `vantage describe --format markdown`) for
+  a self-describing manifest of commands, flags, PQC policy profiles, formats,
+  JSON Schemas (`vantage schema result|finding|cbom|manifest`), and exit codes.
+
+## Standalone AI-drivable CLI & MCP server
+
+Vantage works standalone for human operators, CI scripts, custom security
+orchestrators, and AI coding agents:
+
+```sh
+# Compact AI-agent JSON output with four-state coverage and next steps
+vantage audit example.com -o agent --allow-domains example.com
+
+# Run as a standalone MCP server over stdio (Copilot, Claude Code, Cursor)
+vantage mcp serve --allow-domains example.com
+
+# Or expose a loopback-only Streamable HTTP MCP endpoint for external tooling
+vantage mcp serve --http 127.0.0.1:8787 --scope-file ./scope.txt
+
+# Emit JSON Schemas offline so downstream tools validate output cleanly
+vantage schema result
+vantage schema cbom
+```
+
+Configure scope boundaries with `--allow-domains`, `--deny-domains`,
+`--scope-file`, or `VANTAGE_SCOPE_FILE`. Out-of-scope targets are refused with
+an explicit `OUT_OF_SCOPE` error rather than silently skipped.
 
 ## Network egress
 
